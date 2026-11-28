@@ -25,8 +25,26 @@ public struct CloudSettings: Codable, Equatable {
     /// Force a regime, for look-dev: "auto", "march" or "far".
     public var regime = "auto"
     /// The march's steps through clear air, and its light march's reach (m;
-    /// its samples are CloudLighting's).
-    public var steps = 48
+    /// its samples are CloudLighting's). 32 since LR2 (48 before): with each
+    /// ray's samples jittered and the history averaging a texel's marches,
+    /// and the step through a layer at most `layerStep`, 48 drew nothing
+    /// more (distant cumulus 0.934 of 1,024 steps' against 0.936) and cost
+    /// 0.5 ms more at the pad, 1.4 ms on fresh frames.
+    public var steps = 32
+    /// The longest step through the low layer's clear air, m (the mid
+    /// layer's as much of its own shape's period, twice the low's): half
+    /// the shape volume's finest Worley cell (16 cells across its 16,384 m
+    /// period). L: the cap's Nyquist reading of that cell is disputed (the
+    /// threshold carves features smaller than a cell); the measured effect
+    /// sets it. The near field's step grows with the distance (2 t / steps,
+    /// a kilometre and more 25 km off), and slant rays through a layer there
+    /// stepped over 1-2 km cumulus: 32 % too faint against 1,024 steps at 32
+    /// steps, 20 % at 48; 6 % at 512 m, 2 % at 256 m
+    /// (`CloudTemporalRenderTests.testDistantCumulusHoldsAtTheStep`); and the
+    /// pad's band 1.5-5° up 30 % thin, 8 % with it
+    /// (`testSlantRaysReachTheFarLayers`). A ray may take as many capped
+    /// steps as its path through the layers needs.
+    public var layerStep = 512.0
     public var lightDistance = 1_500.0
     /// The near field's reach, m.
     public var nearReach = 150_000.0
@@ -58,15 +76,22 @@ public struct CloudSettings: Codable, Equatable {
         public var opticalDepth = 20.0
         public var base = 1_000.0
         public var thickness = 1_500.0
+        /// A look-dev weather sample rather than a slab: the noise's clouds,
+        /// at C1's in-cloud extinction, under one uniform weather of this
+        /// cover, base and top everywhere (LR2's cumulus goldens); the
+        /// optical depth is then unused.
+        public var field = false
 
-        public init(cover: Double = 1, opticalDepth: Double = 20, base: Double = 1_000, thickness: Double = 1_500) {
+        public init(cover: Double = 1, opticalDepth: Double = 20, base: Double = 1_000, thickness: Double = 1_500,
+                    field: Bool = false) {
             self.cover = cover
             self.opticalDepth = opticalDepth
             self.base = base
             self.thickness = thickness
+            self.field = field
         }
 
-        private enum CodingKeys: String, CodingKey { case cover, opticalDepth, base, thickness }
+        private enum CodingKeys: String, CodingKey { case cover, opticalDepth, base, thickness, field }
 
         public init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -74,13 +99,14 @@ public struct CloudSettings: Codable, Equatable {
             opticalDepth = try c.decodeIfPresent(Double.self, forKey: .opticalDepth) ?? 20
             base = try c.decodeIfPresent(Double.self, forKey: .base) ?? 1_000
             thickness = try c.decodeIfPresent(Double.self, forKey: .thickness) ?? 1_500
+            field = try c.decodeIfPresent(Bool.self, forKey: .field) ?? false
         }
     }
 
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case enabled, weather, seed, lookDev, regime, steps, lightDistance, nearReach, detail, reprojection
+        case enabled, weather, seed, lookDev, regime, steps, layerStep, lightDistance, nearReach, detail, reprojection
         case shadowTexels, densityScale, farDensity, coverageModulation, farFootprint, skip
     }
 
@@ -93,6 +119,7 @@ public struct CloudSettings: Codable, Equatable {
         lookDev = try c.decodeIfPresent(LookDevSlab.self, forKey: .lookDev)
         regime = try c.decodeIfPresent(String.self, forKey: .regime) ?? d.regime
         steps = try c.decodeIfPresent(Int.self, forKey: .steps) ?? d.steps
+        layerStep = try c.decodeIfPresent(Double.self, forKey: .layerStep) ?? d.layerStep
         lightDistance = try c.decodeIfPresent(Double.self, forKey: .lightDistance) ?? d.lightDistance
         nearReach = try c.decodeIfPresent(Double.self, forKey: .nearReach) ?? d.nearReach
         detail = try c.decodeIfPresent(Double.self, forKey: .detail) ?? d.detail

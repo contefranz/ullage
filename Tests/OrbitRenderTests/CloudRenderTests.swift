@@ -214,9 +214,11 @@ final class CloudRenderTests: XCTestCase {
     /// ray crosses the deck over 50-150 km of cells there, so a broken deck
     /// is mostly opaque: the far layer's cover along the ray. C2's field
     /// integrated to convergence along these rays (the #73 review's port of
-    /// cloud_density) is 0.73-0.85 opaque at 1/10 and 0.98-1.00 at 3/10; the
-    /// march, its clear-air steps 4 km long out there, finds less. Before,
-    /// the far layer drew the cover overhead (0.1 at 1/10).
+    /// cloud_density) is 0.73-0.85 opaque at 1/10 and 0.98-1.00 at 3/10.
+    /// Before, the far layer drew the cover overhead (0.1 at 1/10). The
+    /// march found less, its clear-air steps kilometres long out there; with
+    /// its steps through a layer at most 512 m (LR2's `layerStep`) it finds
+    /// the field too (0.78 and 0.99).
     func testFarLayerHoldsThePadsHorizon() throws {
         for (cover, field) in [(0.1, 0.79), (0.3, 0.99)] {
             let weather = try Self.uniformWeather(low: cover)
@@ -239,8 +241,8 @@ final class CloudRenderTests: XCTestCase {
             let march = try XCTUnwrap(alpha["march"]), far = try XCTUnwrap(alpha["far"])
             print("pad horizon at cover \(cover): march \(march), far \(far)")
             XCTAssertGreaterThan(march, 2 * cover, "the march sees more than the cover along the horizon")
-            XCTAssertGreaterThanOrEqual(far, march, "no thinner than the march")
             XCTAssertEqual(far, field, accuracy: 0.08, "the field's opacity at cover \(cover)")
+            XCTAssertEqual(march, field, accuracy: 0.08, "the march, as the field, at cover \(cover)")
         }
     }
 
@@ -881,8 +883,11 @@ final class CloudRenderTests: XCTestCase {
 
     /// The regimes agree on a homogeneous slab: the march's and the far
     /// LUT's radiance over the same view, texel by texel where both cover.
+    /// The march settled (65 still frames: each texel's 16 marches through
+    /// its Halton points and jitters averaged, as the app shows it; a single
+    /// fresh frame's worst texel is 15 % off at 32 clear-air steps, 7 % at 48).
     func testMarchMatchesTheFarLUTOnASlab() throws {
-        let march = try render(Self.slabShot(regime: "march"))
+        let march = try render(Self.slabShot(regime: "march"), frames: 65)
         let far = try render(Self.slabShot(regime: "far"))
         // R6's clouds layer: what the slot copy draws, the far layer and the
         // cirrus at R6's resolution over the march.
@@ -1025,6 +1030,8 @@ final class CloudRenderTests: XCTestCase {
         var depth: [[Double]]
         var march: (width: Int, height: Int)
         var probeFaces: [Int]
+        /// The march's depths before the resolve (w: its flags, LR2).
+        var marchDepth: [[Double]] = []
     }
 
     /// Frames of one renderer: the pad's sky by default (C2's clouds
@@ -1056,7 +1063,7 @@ final class CloudRenderTests: XCTestCase {
         let poison = PoolPoison(frame: poisonFrame ?? -1)
         // The resolve's outputs, after the scene.
         let capture = Capture()
-        capture.ids = [.cloudLayer, .cloudDepth]
+        capture.ids = [.cloudLayer, .cloudDepth, CloudPass.marchDepth]
         let r = try SceneRenderer(device: s.device, outputFormat: .bgra8Unorm_srgb,
                                   passes: SceneRenderer.defaultPasses(loadsUserTextures: false) + [spy, poison, capture],
                                   plan: HDRTargetPlan(outputFormat: .bgra8Unorm_srgb, sampleCount: 4))
@@ -1095,7 +1102,8 @@ final class CloudRenderTests: XCTestCase {
             out.append(Drawn(pixels: target.bytes(), labels: profile?.labels ?? [], report: clouds.lastFrame,
                              drift: clouds.advection.offsets, layer: capture.values(.cloudLayer)?.texels ?? [],
                              depth: depth?.texels ?? [], march: (depth?.width ?? 0, depth?.height ?? 0),
-                             probeFaces: (r.graph.pass(named: "Environment probe") as? EnvironmentProbePass)?.lastFrame.faces ?? []))
+                             probeFaces: (r.graph.pass(named: "Environment probe") as? EnvironmentProbePass)?.lastFrame.faces ?? [],
+                             marchDepth: capture.values(CloudPass.marchDepth)?.texels ?? []))
         }
         return out
     }
@@ -1153,6 +1161,41 @@ final class CloudRenderTests: XCTestCase {
         let differ = zip(poisoned[1].layer + poisoned[1].depth, plain[1].layer + plain[1].depth).filter { $0 != $1 }.count
         XCTAssertEqual(differ, 0, "resolved texels that read the poison")
         XCTAssertEqual(poisoned[1].pixels, plain[1].pixels)
+    }
+
+    /// The same where LR2's variance box applies, at the target's edges: from
+    /// orbit the far layer takes the texels by the limb and above it, which
+    /// the march flags, so the texels between them and the marched ones
+    /// take the box of their four's new samples; the band reaches every edge
+    /// of an odd-sized target (81 × 49 march texels). With the march's
+    /// targets poisoned wherever it does not march, the frame resolves the
+    /// same clouds and depths, box and edges included, and draws the same.
+    func testTheVarianceBoxReadsOnlyMarchedTexelsAtTheEdges() throws {
+        let leo = SnapshotSpec.CameraSpec(yaw: -34.4, pitch: 30, distance: 70, fov: 60)
+        let steps: [(index: Int, seconds: Double)] = [(1, 0), (2, 1.0 / 60), (3, 2.0 / 60)]
+        let plain = try drawFrames(steps, scenario: "as506-parking-orbit", camera: leo, width: 324, height: 196)
+        let poisoned = try drawFrames(steps, scenario: "as506-parking-orbit", camera: leo, poisonFrame: 2, width: 324,
+                                      height: 196)
+        let f = plain[2]
+        XCTAssertTrue(poisoned[2].report.reprojected, "the frame marches one texel in four")
+        let (w, h) = f.march
+        XCTAssertEqual([w % 2, h % 2], [1, 1], "an odd target")
+        // Unmarched texels on the target's edges whose box holds a flagged
+        // texel (the far layer's, or a failed history): the box applies.
+        let checker = [(0, 0), (1, 1), (1, 0), (0, 1)][3 & 3]
+        func marched(_ x: Int, _ y: Int) -> Bool { (x & 1) == checker.0 && (y & 1) == checker.1 }
+        var boxed = 0
+        for y in 0..<h {
+            for x in 0..<w where (x == 0 || y == 0 || x == w - 1 || y == h - 1) && !marched(x, y) {
+                let box = Self.resolveBox(x: x, y: y, checker: checker, width: w, height: h)
+                if box.contains(where: { f.marchDepth[$0.y * w + $0.x][3] < -1.5 }) { boxed += 1 }
+            }
+        }
+        print("edge texels boxed: \(boxed)")
+        XCTAssertGreaterThan(boxed, 20, "the box applies at the edges")
+        let differ = zip(poisoned[2].layer + poisoned[2].depth, f.layer + f.depth).filter { $0 != $1 }.count
+        XCTAssertEqual(differ, 0, "resolved texels that read the poison")
+        XCTAssertEqual(poisoned[2].pixels, f.pixels)
     }
 
     /// The resolve's box for an unmarched texel, as cloud_resolve indexes

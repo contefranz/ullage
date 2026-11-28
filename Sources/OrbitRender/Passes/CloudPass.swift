@@ -15,10 +15,12 @@ import OrbitScene
 /// 4. the march at R6's half resolution, one texel in four a frame with
 ///    checkerboard reprojection when allowed (`CloudReprojection`), every
 ///    texel otherwise; each texel the near or orbit march, or the far
-///    surface layer by its footprint, and the cirrus;
-/// 5. the temporal resolve, into `.cloudLayer` (premultiplied radiance,
-///    pre-exposed, 1 − T) and `.cloudDepth` (front, mean, entry: linear
-///    depths), which plumes and particles may read.
+///    surface layer by its footprint, and the cirrus; each ray through its
+///    texel's Halton point from a blue-noise jitter (`CloudTemporal`);
+/// 5. the temporal resolve (`CloudTemporal`'s rules), into `.cloudLayer`
+///    (premultiplied radiance, pre-exposed, 1 − T) and `.cloudDepth` (front,
+///    mean, entry: linear depths; w the samples each texel's history holds),
+///    which plumes and particles may read.
 /// Then, as R6's first half-resolution effect, it copies the resolved clouds
 /// into the clouds layer, cut at the scene's depth (`encodeHalfRes`).
 @MainActor
@@ -26,7 +28,13 @@ public final class CloudPass: RenderPass, HalfResEffect {
     public let name = "Clouds"
     public let stage = PassStage.prepare
     public let order = 10
-    public var writes: Set<ResourceID> { [.cloudLayer, .cloudDepth, .cloudShadow, .cloudSky] }
+    public var writes: Set<ResourceID> { [.cloudLayer, .cloudDepth, .cloudShadow, .cloudSky, Self.marchColor, Self.marchDepth] }
+
+    /// This frame's march before the resolve, for the tests: its texels
+    /// (only those marched hold this frame's), and their depths, with in w
+    /// the height of each ray's first sample inside a layer above its base
+    /// (m, -1 for none).
+    public static let marchColor = ResourceID("cloudMarchColor"), marchDepth = ResourceID("cloudMarchDepth")
 
     /// The march target's history (persistent).
     static let historyColor = ResourceID("cloudHistoryColor", persistent: true)
@@ -100,6 +108,9 @@ public final class CloudPass: RenderPass, HalfResEffect {
         max(2 * r.lowerBound - 12, 0)..<min(2 * r.upperBound, CloudWeatherMap.rows)
     }
     private var slotPipeline: MTLRenderPipelineState?
+    /// Tests: fresh frames take their sub-texel points too (the references
+    /// that average fresh frames over jitters).
+    var jittersFreshFrames = false
     private(set) var noise: CloudNoiseVolumes?
     private var tables: CloudTables?
     private var air: CloudAir?
@@ -135,6 +146,8 @@ public final class CloudPass: RenderPass, HalfResEffect {
         var simTime: Epoch
         var report: Report
         var reprojection: simd_float4x4
+        var driftMid: SIMD4<Float>
+        var cloudMotion: Double
         var historyValid: Bool
         var reprojects: Bool
     }
@@ -168,6 +181,12 @@ public final class CloudPass: RenderPass, HalfResEffect {
         public var scale = 2
         /// The pixel angle the hand-over to the far layer uses.
         public var footprintAngle = 0.0
+        /// The most the clouds moved against the camera since last frame (m:
+        /// the camera's motion over the body and the wind's drift) and the
+        /// march texel's angle (rad): the rejection's parallax bound
+        /// (CloudTemporal.parallax).
+        public var cloudMotion = 0.0
+        public var texelAngle = 0.0
 
         public static func == (a: Report, b: Report) -> Bool {
             a.drawn == b.drawn && a.reprojected == b.reprojected && a.motionPixels == b.motionPixels
@@ -231,6 +250,7 @@ public final class CloudPass: RenderPass, HalfResEffect {
         pd.usage = .shaderRead
         placeholder = s.device.makeTexture(descriptor: pd)
         mergeBreak = s.device.makeBuffer(length: 16, options: .storageModePrivate)
+        blueNoise = Self.makeBlueNoise(s.device)
         mergeBreak?.label = "Cloud encoder break"
         guard noise != nil, tables != nil, weatherMap != nil, placeholder != nil, procedural != nil else {
             throw ShaderLibrary.Failure.missingFunction("cloud textures")
@@ -430,8 +450,17 @@ public final class CloudPass: RenderPass, HalfResEffect {
         }
         // The weather where the camera is: the winds and the low layer's
         // heights (the procedural weather's as the map was last made).
-        let sample = weather.sample(latitude: frame.latitude, longitude: frame.longitude, at: f.scene.clock.simTime,
+        var sample = weather.sample(latitude: frame.latitude, longitude: frame.longitude, at: f.scene.clock.simTime,
                                     state: proceduralState, calibrated: false)
+        if settings.lookDev != nil {
+            // Look-dev draws one uniform weather, calm: its clouds and the
+            // detail's curl frame owe nothing to the weather the settings
+            // name (nor to the gitignored ERA5 fields behind it).
+            sample.surfaceWind = nil
+            sample.lowWind = nil
+            sample.midWind = nil
+            sample.highWind = nil
+        }
         if !again {
             let dt = f.scene.clock.paused ? 0 : f.scene.clock.simDt
             advection.advance(frame, winds: [sample.lowWind ?? sample.surfaceWind, sample.midWind, sample.highWind],
@@ -501,6 +530,8 @@ public final class CloudPass: RenderPass, HalfResEffect {
         let history: (color: MTLTexture, depth: MTLTexture, valid: Bool, tag: Double)
         let out: (color: MTLTexture, depth: MTLTexture)
         let reprojection: simd_float4x4
+        let driftMid: SIMD4<Float>
+        let cloudMotion: Double
         let motion: Double
         let historyValid: Bool
         let reprojects: Bool
@@ -512,6 +543,8 @@ public final class CloudPass: RenderPass, HalfResEffect {
             history = (hc.current, hd.current, d.historyValid, hc.currentTag)
             out = (color, depth)
             reprojection = d.reprojection
+            driftMid = d.driftMid
+            cloudMotion = d.cloudMotion
             motion = d.report.motionPixels
             historyValid = d.historyValid
             reprojects = d.reprojects
@@ -520,37 +553,33 @@ public final class CloudPass: RenderPass, HalfResEffect {
                   let hd = f.history.pair(Self.historyDepth, descriptor: depthD) else { return }
             history = (hc.previous, hd.previous, hc.valid && hd.valid, f.history.previousTag(Self.historyColor))
             out = (hc.current, hd.current)
-            reprojection = reprojectionMatrix(f, frame: frame)
+            (reprojection, driftMid, cloudMotion) = reprojectionMatrices(f, frame: frame)
             motion = motionPixels(f, frame: frame, reprojection: reprojection)
             historyValid = history.valid && previous != nil && !f.scene.clock.temporalReset
-            // Far away the surface layer takes every texel: no march, nothing to reproject.
+            // Far away the surface layer takes every texel: no march, nothing
+            // to reproject. Motion does not turn it off: each texel keeps its
+            // history or not (CloudTemporal.keepsHistory).
             reprojects = marches && settings.reprojection && historyValid
-                && CloudReprojection.allowed(warp: f.scene.clock.warp, temporalReset: f.scene.clock.temporalReset,
-                                             motionPixels: motion)
+                && CloudReprojection.allowed(warp: f.scene.clock.warp, temporalReset: f.scene.clock.temporalReset)
         }
         guard let freshColor = f.pool.texture(colorD), let freshDepth = f.pool.texture(depthD) else { return }
         let k = f.scene.clock.frameIndex & 3
         let checker: SIMD2<Float> = [SIMD2(0, 0), SIMD2(1, 1), SIMD2(1, 0), SIMD2(0, 1)][k]
         u.checker = SIMD4(checker.x, checker.y, reprojects ? 1 : 0, Float(f.scene.clock.frameIndex % 64))
+        // The texel's own march: its sub-texel point and its jitter's
+        // rotation (CloudTemporal), which the march's slot uniforms carry.
+        let marchIndex = CloudTemporal.marchIndex(frameIndex: f.scene.clock.frameIndex, checkerboard: reprojects)
+        // Frames that never accumulate (10× warp and more, resets,
+        // reprojection off) march through the texels' centres: one point
+        // each through another Halton point every frame made the edges
+        // wobble by up to half a texel (#116's review).
+        let offset = reprojects || jittersFreshFrames ? CloudTemporal.subTexelOffset(marchIndex: marchIndex) : (x: 0.0, y: 0.0)
+        let rotation = Float(CloudTemporal.jitterRotation(marchIndex: marchIndex))
+        u.temporal = SIMD4(Float(offset.x), Float(offset.y), rotation, Float(marchIndex))
 
         var slots = EffectSlotUniforms(size: f.size, scale: scale, layers: .clouds, settings: f.settings.transparency,
                                        reference: 1)
-        breakComputeMerge(f)
-        guard let enc = f.makeComputeEncoder() else { return }
-        f.bindFrameUniforms(enc)
-        enc.setSamplerState(f.states.linearClamp, index: Binding.linearClampSampler)
-        enc.setComputePipelineState(p.march)
-        enc.setTexture(freshColor, index: 0)
-        enc.setTexture(freshDepth, index: 1)
-        bindField(enc, noise: noise, tables: tables, air: airTables, map: weatherMap, samplers: samplers)
-        enc.setBytes(&u, length: MemoryLayout<CloudUniforms>.stride, index: 0)
-        enc.setBytes(&slots, length: MemoryLayout<EffectSlotUniforms>.stride, index: 1)
-        let threads = reprojects ? MTLSize(width: (marchSize.width + 1) / 2, height: (marchSize.height + 1) / 2, depth: 1)
-                                 : MTLSize(width: marchSize.width, height: marchSize.height, depth: 1)
-        if marches, !settings.skip.contains("march") {
-            enc.dispatchThreads(threads, threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 1))
-        }
-
+        slots.reconstruction.y = rotation
         // The history's radiance at this frame's pre-exposure: the ratio to
         // the pre-exposure it was resolved at (its tag), not to the last
         // frame drawn, which a frame drawn again or a frame without clouds
@@ -561,6 +590,32 @@ public final class CloudPass: RenderPass, HalfResEffect {
         r.target = SIMD4(Float(marchSize.width), Float(marchSize.height), Float(scale), Float(scale))
         r.checker = SIMD4(checker.x, checker.y, reprojects ? 1 : 0, marches ? (historyValid ? 1 : 0) : -1)
         r.history = SIMD4(history.tag > 0 ? Float(preExposure / history.tag) : 1, 0, 0, 0)
+        r.driftMid = driftMid
+        // The clouds' motion against the camera and a texel's angle, for the
+        // parallax between depths (CloudTemporal.parallax).
+        let texelAngle = 2 * tan(f.scene.camera.fovY / 2) / max(f.scene.camera.viewport.height, 1) * Double(scale)
+        r.layers = SIMD4(0, 0, Float(cloudMotion), Float(texelAngle))
+        breakComputeMerge(f)
+        guard let enc = f.makeComputeEncoder() else { return }
+        f.bindFrameUniforms(enc)
+        enc.setSamplerState(f.states.linearClamp, index: Binding.linearClampSampler)
+        enc.setComputePipelineState(p.march)
+        enc.setTexture(freshColor, index: 0)
+        enc.setTexture(freshDepth, index: 1)
+        bindField(enc, noise: noise, tables: tables, air: airTables, map: weatherMap, samplers: samplers)
+        enc.setTexture(f.slotTextures[Binding.blueNoise] ?? blueNoise, index: Binding.blueNoise)
+        enc.setBytes(&u, length: MemoryLayout<CloudUniforms>.stride, index: 0)
+        enc.setBytes(&slots, length: MemoryLayout<EffectSlotUniforms>.stride, index: 1)
+        // The resolve's uniforms and last frame's depths: the march tests
+        // each texel's history as the resolve will (its depth's w).
+        enc.setBytes(&r, length: MemoryLayout<CloudResolveUniforms>.stride, index: 2)
+        enc.setTexture(history.depth, index: 13)
+        let threads = reprojects ? MTLSize(width: (marchSize.width + 1) / 2, height: (marchSize.height + 1) / 2, depth: 1)
+                                 : MTLSize(width: marchSize.width, height: marchSize.height, depth: 1)
+        if marches, !settings.skip.contains("march") {
+            enc.dispatchThreads(threads, threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 1))
+        }
+
         enc.setComputePipelineState(p.resolve)
         enc.setTexture(freshColor, index: 10)
         enc.setTexture(freshDepth, index: 11)
@@ -578,6 +633,8 @@ public final class CloudPass: RenderPass, HalfResEffect {
 
         resolved = out
         uniformsForSlot = u
+        f.textures[Self.marchColor] = freshColor
+        f.textures[Self.marchDepth] = freshDepth
         probeState = ProbeState(frame: f, uniforms: u, air: airTables)
         f.textures[.cloudLayer] = out.color
         f.textures[.cloudDepth] = out.depth
@@ -590,8 +647,10 @@ public final class CloudPass: RenderPass, HalfResEffect {
         previous = frame
         lastFrame = Report(drawn: true, reprojected: reprojects, motionPixels: motion, mission: mission,
                            regimes: regimes, frame: frame, epoch: f.scene.clock.simTime, sunLight: u.sunLight,
-                           scale: scale, footprintAngle: Double(u.footprint.x))
+                           scale: scale, footprintAngle: Double(u.footprint.x), cloudMotion: cloudMotion,
+                           texelAngle: texelAngle)
         drawn = Drawn(frameIndex: clock.frameIndex, simTime: clock.simTime, report: lastFrame, reprojection: reprojection,
+                      driftMid: driftMid, cloudMotion: cloudMotion,
                       historyValid: historyValid, reprojects: reprojects)
     }
 
@@ -1005,7 +1064,7 @@ public final class CloudPass: RenderPass, HalfResEffect {
                              Float(s.densityScale))
         u.layers = SIMD4(Float(CloudLayerModel.midBase), Float(CloudLayerModel.midTop), Float(CloudLayerModel.highBase),
                          Float(CloudLayerModel.highBase + Self.cirrusThickness))
-        u.march = SIMD4(Float(max(s.steps, 8)), 0, Float(s.lightDistance), Float(s.nearReach))
+        u.march = SIMD4(Float(max(s.steps, 8)), Float(max(s.layerStep, 1)), Float(s.lightDistance), Float(s.nearReach))
         let lighting = CloudLighting(), mie = lighting.mie
         u.mie = SIMD4(Float(mie.gHG), Float(mie.gDraine), Float(mie.alpha), Float(mie.weightDraine))
         u.lighting = SIMD4(Float(lighting.backscatter), Float(lighting.minimumSunCosine), Float(s.detail),
@@ -1017,7 +1076,8 @@ public final class CloudPass: RenderPass, HalfResEffect {
         u.footprint = SIMD4(Float(pixelAngle), Float(s.farFootprint.first ?? 1_500),
                             Float(s.farFootprint.count > 1 ? s.farFootprint[1] : 6_000), Float(s.coverageModulation))
         if let l = s.lookDev {
-            u.lookDev = SIMD4(1, Float(l.cover), Float(l.opticalDepth), s.regime == "far" ? 1 : (s.regime == "march" ? 2 : 0))
+            u.lookDev = SIMD4(l.field ? 2 : 1, Float(l.cover), Float(l.opticalDepth),
+                              s.regime == "far" ? 1 : (s.regime == "march" ? 2 : 0))
             u.lookDevSlab = SIMD4(Float(l.base), Float(l.base + l.thickness), 0, 0)
         } else {
             u.lookDev = SIMD4(0, 0, 0, s.regime == "far" ? 1 : (s.regime == "march" ? 2 : 0))
@@ -1031,6 +1091,10 @@ public final class CloudPass: RenderPass, HalfResEffect {
         let lowBase = s.lookDev?.base ?? low.base
         let lowTop = s.lookDev.map { $0.base + $0.thickness } ?? low.top
         u.lut2 = SIMD4(Float(CloudSlabLUT.minCosine), hasField ? 1 : 0, Float(lowBase), Float(lowTop))
+        // The layers' bands, for the march's budget of capped steps.
+        u.bands = SIMD4(Float(frame.shellConstant(height: lowBase)), Float(frame.shellConstant(height: lowTop)),
+                        Float(frame.shellConstant(height: CloudLayerModel.midBase)),
+                        Float(frame.shellConstant(height: CloudLayerModel.midTop)))
         u.shadowLevels = SIMD4(Self.shadowLevels[0], Self.shadowLevels[1], Self.shadowLevels[2], Self.shadowLevels[3])
         let st = CloudCoverage.standardStatistics
         u.coverage = Self.table(CloudCoverage.standard)
@@ -1057,12 +1121,40 @@ public final class CloudPass: RenderPass, HalfResEffect {
     }
 
     /// This frame's camera-relative world to last frame's clip space for
-    /// body-fixed points (CloudFrame.reprojection), in Double until the
-    /// product with last frame's view-projection.
-    private func reprojectionMatrix(_ f: FrameContext, frame: CloudFrame) -> simd_float4x4 {
-        guard let previous, !f.scene.clock.temporalReset else { return f.viewProjection }
-        let (r, t) = frame.reprojection(from: previous)
-        return f.frame.previousViewProjection * simd_float4x4(rotation: r, translation: t)
+    /// the low layer's clouds, which drifted with its wind
+    /// (CloudFrame.reprojection(from:drift:)), in Double until the product
+    /// with last frame's view-projection; what to add to its clip for the
+    /// mid layer's, which drifted with theirs; and the most any cloud moved
+    /// against the camera (m).
+    private func reprojectionMatrices(_ f: FrameContext, frame: CloudFrame) -> (simd_float4x4, SIMD4<Float>, Double) {
+        guard let previous, !f.scene.clock.temporalReset else { return (f.viewProjection, .zero, 0) }
+        let steps = advection.steps
+        let (r, t) = frame.reprojection(from: previous, drift: steps[0])
+        let low = f.frame.previousViewProjection * simd_float4x4(rotation: r, translation: t)
+        let d = previous.icrfToBody.transposed * (steps[0] - steps[1])
+        let mid = f.frame.previousViewProjection * SIMD4<Float>(Float(d.x), Float(d.y), Float(d.z), 0)
+        // The most any cloud moved against the camera (m): the low layer's
+        // translation, and the mid layer's drift apart from it.
+        return (low, mid, CloudTemporal.motion(translation: t.length, driftApart: d.length))
+    }
+
+    /// R1's blue noise, for the march's jitter when no slot holds it (a
+    /// frame without R1's exposure pass).
+    private var blueNoise: MTLTexture?
+
+    static func makeBlueNoise(_ device: MTLDevice) -> MTLTexture? {
+        let noise = BlueNoise.shared
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r32Float, width: noise.size, height: noise.size,
+                                                         mipmapped: false)
+        d.usage = .shaderRead
+        d.storageMode = .shared
+        guard let t = device.makeTexture(descriptor: d) else { return nil }
+        noise.values.withUnsafeBytes {
+            t.replace(region: MTLRegionMake2D(0, 0, noise.size, noise.size), mipmapLevel: 0, withBytes: $0.baseAddress!,
+                      bytesPerRow: 4 * noise.size)
+        }
+        t.label = "Cloud blue noise"
+        return t
     }
 
     /// How far (pixels of the frame) the clouds at the centre of the view
@@ -1194,11 +1286,13 @@ struct CloudUniforms {
     var regime = SIMD4<Float>.zero
     var footprint = SIMD4<Float>.zero
     var checker = SIMD4<Float>.zero
+    var temporal = SIMD4<Float>.zero
     var lookDev = SIMD4<Float>.zero
     var lookDevSlab = SIMD4<Float>.zero
     var target = SIMD4<Float>.zero
     var lut = SIMD4<Float>.zero
     var lut2 = SIMD4<Float>.zero
+    var bands = SIMD4<Float>.zero
     var shadow = SIMD4<Float>.zero
     var shadowCenter = SIMD4<Float>.zero
     var shadowU = SIMD4<Float>.zero
@@ -1237,6 +1331,12 @@ struct CloudResolveUniforms {
     /// x: the history's radiance to this frame's pre-exposure (the ratio of
     /// this frame's to the one it was resolved at).
     var history = SIMD4<Float>(1, 0, 0, 0)
+    /// Added to the low layer's last-frame clip for the mid layer's clouds:
+    /// the two winds' drifts apart.
+    var driftMid = SIMD4<Float>.zero
+    /// z: the most the clouds moved against the camera since last frame
+    /// (m), w: a march texel's angle (rad): the parallax bound.
+    var layers = SIMD4<Float>.zero
 }
 
 /// Swift mirror of CloudShaders' `CloudProbeView` (R3's probe faces).

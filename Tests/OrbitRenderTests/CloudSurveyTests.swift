@@ -24,11 +24,20 @@ final class CloudSurveyTests: XCTestCase {
         var camera: SnapshotSpec.CameraSpec
         var warp = 1.0
         var frames = 90
+        /// The camera's turn about the target, degrees a second (LR2's
+        /// flown chase).
+        var turn = 0.0
     }
 
     static let flights: [Flight] = [
         Flight(name: "pad", scenario: "as506-first-motion", camera: .init(yaw: -60, pitch: 12, distance: 300, fov: 60), frames: 60),
         Flight(name: "pad-up", scenario: "as506-first-motion", camera: .init(yaw: -60, pitch: -35, distance: 120, fov: 70), frames: 60),
+        // LR2: a cumulus zoom from the pad, and the T+60 s chase turning at
+        // 30°/s (Franz's cameras, look-round-2.md §4).
+        Flight(name: "pad-cumulus-zoom", scenario: "as506-first-motion",
+               camera: .init(yaw: -60, pitch: -8, distance: 300, fov: 10), frames: 60),
+        Flight(name: "chase-t+60", scenario: "as506-pad", advance: ["met:60"],
+               camera: .init(yaw: 150, pitch: 30, distance: 300, fov: 60), frames: 60, turn: 30),
         Flight(name: "ascent-10km", scenario: "as506-pad", advance: ["met:75"],
                camera: .init(yaw: 149, pitch: -15, distance: 400, fov: 60), frames: 60),
         Flight(name: "ascent-30km", scenario: "as506-pad", advance: ["met:118"],
@@ -86,13 +95,18 @@ final class CloudSurveyTests: XCTestCase {
             }
             let target = try XCTUnwrap(OffscreenTarget(device: s.device, width: width, height: height))
             var previous: [UInt8]?
+            var reprojected = 0
             let start = Date()
             for k in 0..<f.frames {
-                if k > 0 { sim.advance(by: 1.0 / 60) }
+                if k > 0 {
+                    sim.advance(by: 1.0 / 60)
+                    camera.yaw += f.turn / 60 * .pi / 180
+                }
                 camera.update(sim: sim)
                 let scene = extractor.extract(sim: sim, camera: camera, viewport: viewport, realTime: Double(k) / 60,
                                               options: SceneExtractor.Options(showOrbit: false))
                 _ = r.renderAndWait(scene, into: target)
+                if (r.graph.pass(named: "Clouds") as? CloudPass)?.lastFrame.reprojected == true { reprojected += 1 }
                 if k == f.frames - 2 { previous = target.bytes() }
                 if dump.contains(k) {
                     try ImageFiles.writePNG(target.bytes(), width: width, height: height, order: .bgra,
@@ -146,7 +160,8 @@ final class CloudSurveyTests: XCTestCase {
                 }
                 flicker = String(format: ", frame-to-frame %.2f/255", sum / Double(3 * width * height))
             }
-            print(String(format: "SURVEY %@: %d frames in %.1f s%@", f.name, f.frames, Date().timeIntervalSince(start), flicker))
+            print(String(format: "SURVEY %@: %d frames in %.1f s, %d reprojected%@", f.name, f.frames,
+                         Date().timeIntervalSince(start), reprojected, flicker))
         }
     }
 }

@@ -93,6 +93,19 @@ On the pad the round adds:
   - per-texel rejection on the stored mean depth, in place of the 1.5 px gate;
   - unmarched checkerboard texels clamped to the YCoCg variance box of their four marched neighbours;
   - then 32 clear-air steps.
+
+  **Deviation (approved 2026-11-28): a layer's step is capped; the plan's
+  32 clear-air steps stand.** At 32 steps, small cumulus about 25 km from the
+  pad came out too faint: the near field's clear-air step there is about
+  1.6 km, so jittered rays stepped over 1-2 km clouds; against a 1,024-step
+  render they were 32 % too faint, and still 20 % at 48 steps (main's bias
+  too). A step through a layer's clear air is now at most 512 m, half the
+  shape's finest Worley cell (`CloudSettings.layerStep`): 6 % at 32 steps or
+  48 alike (`CloudTemporalRenderTests.testDistantCumulusHoldsAtTheStep`).
+  With the cap, 48 steps drew nothing more and cost 0.5 ms more at the pad
+  and 1.4 ms more on fresh frames (10× warp, resets), so the cap replaced
+  the need for 48 that PR1 first took. The ascent's −1.0 to −1.5 ms comes
+  from flown frames reprojecting.
 - **PR2:** a 64³ detail volume with one octave per channel. Finer octaves appear only where the pixel footprint resolves them, and each fades to its mean. An edge of perimeter dimension 1.35 (Lovejoy 1982) replaces erosion 0.35.
 - **Deferred:** the adiabatic medium (PR3); orbit cover and a shadow cascade (PR4, which touches A2's `AtmosphereUniforms`); tile bombing (PR5).
 - **Files:** `OrbitRender/{Shaders/CloudShaders,Passes/CloudPass,Clouds/CloudNoise}.swift`; `OrbitScene/Clouds/`, with new `CloudSpectrum` and `CloudTemporal`.
