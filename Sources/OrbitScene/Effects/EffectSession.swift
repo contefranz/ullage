@@ -60,10 +60,14 @@ public struct EffectFrameOutput {
     public var materials: ParticleMaterialTable
     /// Requests dropped this frame (too old, no anchor, over the budget).
     public var dropped: Int
+    /// The Gaussian sprites' shading this frame (sprite v2): 1 High's, 0
+    /// the Medium tier's variant, between them a cross-fade; the least any
+    /// producer asked for (`EffectFrame.shadeGaussianSprites`).
+    public var gaussianShading: Double
 
     public init(clock: EffectClock, resets: Bool, requests: [EmitRequest], anchors: [(id: EffectAnchorID, frame: AnchorFrame)],
                 airProfiles: [AirProfile], drawn: Set<ParticleRenderClass>, materials: ParticleMaterialTable,
-                dropped: Int = 0) {
+                dropped: Int = 0, gaussianShading: Double = 1) {
         self.clock = clock
         self.resets = resets
         self.requests = requests
@@ -72,6 +76,7 @@ public struct EffectFrameOutput {
         self.drawn = drawn
         self.materials = materials
         self.dropped = dropped
+        self.gaussianShading = gaussianShading
     }
 }
 
@@ -202,6 +207,11 @@ public final class EffectFrame {
     /// Emits `r` as it is: its ages are the particles' at the frame.
     public func emit(_ r: EmitRequest) { session.emit(r, frame: self) }
 
+    /// Asks for the Gaussian sprites' shading this frame: 1 High's, 0 the
+    /// Medium tier's variant (LR4's static fallback on the pad, look round
+    /// 2's decision 2). The frame takes the least asked for.
+    public func shadeGaussianSprites(_ weight: Double) { session.shadeGaussianSprites(weight) }
+
     /// A burst that happened at `epoch`: its ages are taken from then, so it
     /// appears as it is by now (at 100× a separation a frame ago is a second
     /// on). A burst older than its lifetime is dropped, unless it is a
@@ -260,6 +270,7 @@ public final class EffectSession {
     private var flashFrames: [ParticleRenderClass: Int] = [:]
     private var requests: [EmitRequest] = []
     private var dropped = 0
+    private var gaussianShading = 1.0
     private var lastSequence = -1
     private var last: (frameIndex: Int, simTime: Epoch, vessels: Set<UUID>)?
     private var turbulenceTime = 0.0
@@ -324,6 +335,7 @@ public final class EffectSession {
                                 turbulenceDt: turbulenceDt, turbulenceTime: turbulenceTime, frame: frameCount)
         requests = []
         dropped = 0
+        gaussianShading = 1
         propagateAnchors(scene, clock: clock)
         if !again { noteVelocities(scene, clock: clock) }
         let f = EffectFrame(scene: scene, clock: clock, session: self, plumes: plumes)
@@ -370,7 +382,8 @@ public final class EffectSession {
             if let n = flashFrames[k], clock.frame <= n { drawn.insert(k) }
         }
         return EffectFrameOutput(clock: clock, resets: resets, requests: requests, anchors: anchors,
-                                 airProfiles: airProfiles, drawn: drawn, materials: materials, dropped: dropped)
+                                 airProfiles: airProfiles, drawn: drawn, materials: materials, dropped: dropped,
+                                 gaussianShading: gaussianShading)
     }
 
     // MARK: Anchors
@@ -485,6 +498,10 @@ public final class EffectSession {
     }
 
     // MARK: Emitting
+
+    func shadeGaussianSprites(_ weight: Double) {
+        if weight.isFinite { gaussianShading = min(gaussianShading, min(max(weight, 0), 1)) }
+    }
 
     func drop(_ r: EmitRequest) { dropped += 1 }
 

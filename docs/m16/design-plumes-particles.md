@@ -358,6 +358,7 @@ EMITTING
 - `emit(r)`: the ages as given.
 - `burst(r, at: epoch)`: a journal burst. Its ages are shifted by frame − epoch. It is dropped if older than its lifetime, unless it is a flash above 10× that ended within this frame.
 - `emitContinuous(key, rate:, r, persistsAtHighWarp:)`: rate × dt particles, carrying the fractions. They cover only the last lifetime (`lifetime.upperBound`) of the frame's interval, with stratified ages. Suspended at 1,000× and above unless `persistsAtHighWarp` (P4's trail). Its count, ages and seed are set for you.
+- `shadeGaussianSprites(w)` (look round 2, LR4's A0, additive): the Gaussian sprites' shading this frame, 1 High's, 0 the Medium tier's variant, between them a cross-fade. The frame takes the least asked for, as `EffectFrameOutput.gaussianShading`; `ParticleQuality.medium` makes it 0. P4 asks for 0 while the exits are 17.5-43 m above the deck (decision 2's static fallback on the pad).
 - Budget:
   - `ParticleQuality.capacity`: Low 8k, Medium 32k, High 128k (the default), Ultra 256k;
   - 1,024 requests a frame;

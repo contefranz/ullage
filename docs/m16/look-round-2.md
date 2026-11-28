@@ -229,7 +229,7 @@ Approved 2026-11-28; the M2 flight-controls increment (#100-#102) is merged (mai
 ### Decisions taken (Franz, 2026-11-28: "Yes, as recommended")
 
 1. Scope: the minimum round, then M2. The deferred tracks wait for the review in the app.
-2. Budget: plan.md's per-pass table (decision 54) is re-baselined to LR0's measured ledger, holding 13.0 ms a frame on the pad; LR4 runs at Medium on the pad when the measured frame has no room.
+2. Budget: plan.md's per-pass table (decision 54) is re-baselined to LR0's measured ledger, holding 13.0 ms a frame on the pad; LR4 runs at Medium on the pad when the measured frame has no room. As built (A0, #118, the coordinator's choice of 2026-11-28), a static fallback: the Gaussian sprites take the Medium tier's variant while the exits are 17.5-43 m above the deck, the ledger's ML-base frame over its cap (T+4.9-7 s), cross-faded over about half a second each side; keyed on the exits' height, not timed, so it is the same run to run and in snapshots. A dynamic frame governor is R7's.
 3. Decision 39 is amended: the pad cloud and the trail are media; sprite v2 for the flash, the cold vapour and the Low tier.
 4. Soot yield: chosen from LR5 PR1's three predicted renders; P2's value until then.
 5. Launch photo fit: physics. If photos disagree, question the L inputs, not the fit.

@@ -998,6 +998,7 @@ M2 adds:
 - **Pad:** the measured frames are P4's 380 m view at T+0, P2's 62 m ML-base view at T+3 s and T+5.5 s, and P4's 480 m view at T+8 s.
   - All hold 13.0 ms except the ML base from T+4.9 s to about T+7 s, where P2's march adds 6-7 ms (frame-ledger.md).
   - That overrun is P2's, for LR3 PR1's core skip and R7's Medium plumes to cut (§6 of `look-round-2.md`). LR4 stays at Medium there until it is.
+  - LR4's Medium there is a static fallback (A0, #118): the pad's Gaussian sprites take the Medium tier's variant while the exits are 17.5-43 m above the deck (AS-506's T+4.9-7 s), cross-faded over about half a second each side (`LaunchEffects.gaussianShading`). It is keyed on the exits' height, so snapshots and goldens follow it and every vehicle falls back alike. A dynamic frame governor is R7's.
 - **Staging** (0.3 s after S-IC/S-II separation, the retros' 0.64 s): 11.2-12.3 ms, of which the plumes are 5.7-6.5 ms.
 - **The old table** (2026-10, before any whole frame was timed) gave the pad 10.2 ms: plumes 1.5, particles 1.0, clouds 3.0 with R6's slots inside.
 - **LEO** is not re-measured; its column is the 2026-10 estimate.

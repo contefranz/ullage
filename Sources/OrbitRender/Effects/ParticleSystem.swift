@@ -99,7 +99,8 @@ struct ParticleFrameGPU {
     var counts = SIMD4<UInt32>.zero
     /// Chunks drawn at most, substeps at most, anchors.
     var limits = SIMD4<UInt32>.zero
-    /// x: 1 culling against the frame's view, y: the faintest streak drawn.
+    /// x: 1 culling against the frame's view, y: the faintest streak drawn,
+    /// z: the Gaussian sprites' shading (`gaussianShading`).
     var view = SIMD4<Float>.zero
     /// The volume noise's drift, tiles (`EffectTimeRules.noiseDrift`).
     var noise = SIMD4<Float>.zero
@@ -258,6 +259,20 @@ public final class ParticleSystem {
         return Plan(output: out, works: !idle || resets, resets: resets, settings: settings)
     }
 
+    /// The Gaussian sprites' shading for `p`: 1 High's, 0 the Medium tier's
+    /// variant, between them a cross-fade. The Medium tier's at
+    /// `ParticleQuality.medium`; at High what the effects asked for (LR4's
+    /// static fallback on the pad, `LaunchEffects.gaussianShading`).
+    static func gaussianShading(_ p: Plan) -> Double {
+        p.settings.quality == .medium ? 0 : min(max(p.output.gaussianShading, 0), 1)
+    }
+
+    /// The Gaussian sprites' shading this frame (`gaussianShading(_:)`), 1
+    /// with no plan.
+    func gaussianShading(in f: FrameContext) -> Double {
+        plan(for: f).map(Self.gaussianShading) ?? 1
+    }
+
     /// Whether `c`'s particles are drawn this frame.
     func draws(_ c: ParticleRenderClass, in f: FrameContext) -> Bool {
         guard let p = plan(for: f), p.works else { return false }
@@ -312,6 +327,7 @@ public final class ParticleSystem {
         frame.counts = SIMD4(UInt32(capacity), UInt32(total), UInt32(requests.count), UInt32(current))
         frame.limits = SIMD4(UInt32(ParticleBudget.chunks), UInt32(ParticlePhysics.maxSubsteps), UInt32(anchors.count), 0)
         frame.view = view
+        frame.view.z = Float(Self.gaussianShading(plan))
         let drift = EffectTimeRules.noiseDrift(out.clock.turbulenceTime)
         frame.noise = SIMD4(Float(drift.x), Float(drift.y), Float(drift.z), 0)
         guard let fb = uploads.upload([frame]),

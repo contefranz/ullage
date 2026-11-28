@@ -274,6 +274,7 @@ public final class LaunchEffects: EffectProducer {
             return
         }
         seen = Seen(epoch: now, vessel: vehicle.vessel.id, climb: vehicle.climb)
+        f.shadeGaussianSprites(Self.gaussianShading(exitHeight: PadExhaust.exitHeightOnPad + vehicle.climb))
         let rebuilt = last == nil
         let from = last.map { min($0.epoch, now) } ?? (ignition.firstCommand.map { min($0, now) } ?? now)
         guard now > from || rebuilt else { return }
@@ -297,6 +298,26 @@ public final class LaunchEffects: EffectProducer {
         guard open else { return }
         frost(&c, m)
         trail.update(&c, materials: m.trail, owner: self)
+    }
+
+    /// LR4's static fallback on the pad (look round 2, decision 2: "LR4 runs
+    /// at Medium on the pad when the measured frame has no room"): the
+    /// exits' heights above the deck, m, over which the Gaussian sprites
+    /// fade to the Medium tier's variant, and back. Between them, 17.5-43 m,
+    /// LR0's ledger has the ML-base frame (P2's 62 m view) over the pad's
+    /// 13.0 ms: AS-506's T+4.9-7 s, first motion at T+0.3 s, where P2's
+    /// plumes march for 6.8-7.2 ms. Each fade is about half a second at the
+    /// climb's speed there (9 m/s going in, 15 m/s coming out), so the puffs
+    /// do not pop. Keyed on the exits' height, so every vehicle and scenario
+    /// falls back alike; a frame governor is R7's.
+    public static let mediumSpritesFadeIn = 13.0...17.5, mediumSpritesFadeOut = 43.0...50.5
+
+    /// The Gaussian sprites' shading with the exits `h` m above the deck: 1
+    /// High's, 0 the Medium tier's variant (`mediumSpritesFadeIn`, `…Out`).
+    public static func gaussianShading(exitHeight h: Double) -> Double {
+        let a = mediumSpritesFadeIn, b = mediumSpritesFadeOut
+        return 1 - PlumeMember.smoothstep(a.lowerBound, a.upperBound, h)
+            + PlumeMember.smoothstep(b.lowerBound, b.upperBound, h)
     }
 
     /// The vessel carrying the S-IC (the stack until staging), and its

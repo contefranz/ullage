@@ -61,7 +61,8 @@ struct ParticleFrame {
     uint4 counts;            // x: capacity, y: particles to emit, z: requests, w: the current alive list (0 or 1)
     uint4 limits;            // x: chunks drawn at most, y: substeps at most, z: anchors
     float4 view;             // x: 1 culls against the frame's view (FrameUniforms), y: the faintest streak drawn
-                             // (its brightest, pre-exposed: ParticleSystem.faintestStreak)
+                             // (its brightest, pre-exposed: ParticleSystem.faintestStreak), z: the Gaussian
+                             // sprites' shading (1 High's, 0 the Medium tier's: ParticleSystem.gaussianShading)
     float4 noise;            // xyz: the volume noise's drift on the turbulence clock (tiles, EffectTimeRules.noiseDrift)
 };
 
@@ -1168,8 +1169,52 @@ fragment EffectOITOut particle_gaussian_fragment(ParticleGaussianOut in [[stage_
     float n0 = noise.sample(noiseSampler, in.noise.xyz + p * 0.15 + pf.noise.xyz).r;
     float3 diffuse = in.diffuse0 * ((1.0 - u) * (1.0 - 2.0 * u)) + in.diffuse1 * (4.0 * u * (1.0 - u))
         + in.diffuse2 * (u * (2.0 * u - 1.0));
-    float covered = 1.0 - exp(-tau * max(1.0 + in.noise.w * 1.3 * (n0 - 0.5), 0.0));
+    // Short of High's full shading (LR4's fallback on the pad fading in or
+    // out, pf.view.z), the noise and the shading point cross-fade to the
+    // Medium tier's: no noise, shaded at the centre.
+    float high = pf.view.z;
+    float depthNoise = high >= 1.0 ? in.noise.w : max(high, 0.0) * in.noise.w;
+    float covered = 1.0 - exp(-tau * max(1.0 + depthNoise * 1.3 * (n0 - 0.5), 0.0));
     float3 source = in.direct * exp(-sunDepth) + max(diffuse, float3(0.0)) + in.steady;
+    if (high < 1.0) {
+        float3 centre = in.direct * exp(-0.5 * tau0) + max(in.diffuse1, float3(0.0)) + in.steady;
+        source = mix(centre, source, max(high, 0.0));
+    }
+    return orbit_oitOutput(float4(source * (covered * frame.exposure.x), covered), in.medium.w, clip, e);
+}
+
+// The Medium tier's (LR4 at Medium on the pad, decision 2): the same puff,
+// its column and its cut by the near plane and the scene exactly as High's,
+// but shaded at its centre, the Sun through half its central column and its
+// many scatterings there, with no noise: High's shading point, self-shadow
+// and 3-D noise sample cost about as much again as the column.
+fragment EffectOITOut particle_gaussian_fragment_medium(ParticleGaussianOut in [[stage_in]],
+                                                        constant FrameUniforms &frame [[buffer(ORBIT_BUFFER_FRAME)]],
+                                                        constant EffectSlotUniforms &e [[buffer(ORBIT_EFFECT_BUFFER_SLOTS)]],
+                                                        texture2d<float> halfResDepth [[texture(ORBIT_EFFECT_TEXTURE_HALFRES_DEPTH)]]) {
+    float sigma = in.medium.x, tau0 = in.medium.y, extent = in.medium.z;
+    float3 d = normalize(in.world);
+    float tc = dot(in.centre, d);
+    float3 miss = d * tc - in.centre;
+    float b2 = dot(miss, miss);
+    if (b2 >= extent * extent) { discard_fragment(); }
+    float line = tau0 * exp(-0.5 * b2 / (sigma * sigma)) * (1.0 - smoothstep(0.85 * extent, extent, sqrt(b2)));
+    if (line <= 1e-3) { discard_fragment(); }
+    float cosForward = max(-dot(d, float3(frame.view[0].z, frame.view[1].z, frame.view[2].z)), 1e-3);
+    float scene = orbit_effectSceneDistance(uint2(in.position.xy), halfResDepth, frame);
+    float tNear = frame.camera.x / cosForward - tc, tScene = scene / cosForward - tc;
+    float k = 0.70710678 / sigma;
+    float entry = tNear > -extent ? orbit_erf(tNear * k) : -1.0;
+    float exit = tScene < extent ? orbit_erf(tScene * k) : 1.0;
+    if (line * 0.5 * (1.0 - entry) <= 1e-3) { discard_fragment(); }
+    float clip = orbit_clipCode(in.medium.w + extent, scene);
+    float tau = line * 0.5 * max(exit - entry, 0.0);
+    if (tau <= 1e-3) {
+        if (clip > 0.0) { discard_fragment(); }
+        return orbit_oitOutput(float4(0.0), in.medium.w, 0.0, e);
+    }
+    float covered = 1.0 - exp(-tau);
+    float3 source = in.direct * exp(-0.5 * tau0) + max(in.diffuse1, float3(0.0)) + in.steady;
     return orbit_oitOutput(float4(source * (covered * frame.exposure.x), covered), in.medium.w, clip, e);
 }
 

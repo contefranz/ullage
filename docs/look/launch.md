@@ -327,6 +327,30 @@ puffs are drawn only where it is not marched.
 - **Noise.** Its depth is modulated by the volume noise sampled in 3-D at
   the shading point, in the world's axes about the puff: it turns with
   neither the camera nor the view (P3's depth of modulation, L).
+- **The Medium tier** (`particle_gaussian_fragment_medium`) draws the same
+  puffs: the same column, cut the same way, from the same mass. It shades
+  each at its centre (the Sun through half its central column, its many
+  scatterings there) with no noise. High's shading point, self-shadow and
+  3-D noise cost about as much again as the column, so Medium costs about
+  what P3's billboards did, LR4 Medium's "about 0 net" (§3 of
+  `look-round-2.md`). A sunlit puff is about a tenth brighter there,
+  unshadowed by its own column (`testGaussianSpriteDrawsItsColumn`). It is
+  drawn at `ParticleQuality.medium`.
+- **The static fallback on the pad** (look round 2, decision 2: "LR4 runs
+  at Medium on the pad when the measured frame has no room"). At High the
+  sprites take the Medium tier while the exits are 17.5-43 m above the deck
+  (`LaunchEffects.gaussianShading`).
+  - That band is where LR0's ledger has the ML-base frame, P2's 62 m view,
+    over the pad's 13.0 ms: AS-506's T+4.9-7 s, where P2's plumes march
+    for 6.8-7.2 ms. In the live count it runs from T+4.90 to 6.95 s.
+  - Each end cross-fades over about half a second at the climb's speed
+    (13-17.5 m in, 43-50.5 m out). High's shader blends its noise and
+    shading point to Medium's, reaching it exactly at 0, so the puffs do
+    not pop (`testGaussianSpritesFallBackWhileTheExitsPassTheMLBase`).
+  - It is keyed on the exits' height, not timed: the same run to run, in
+    snapshots and goldens, and for every vehicle. `p4-pad-ignition` (T+0.3
+    s) and `p4-liftoff` (T+8 s) are drawn at High.
+  - A dynamic frame governor is R7's.
 
 `GaussianSpriteTests` and `ParticleRenderTests.testGaussianSpriteDrawsItsColumn`
 hold it: a glowing puff's light summed over the image is E ∫(1 − e^−τ) dA

@@ -301,13 +301,37 @@ final class ParticleRenderTests: XCTestCase {
         let k = 2.0
         let cases = [(4.0, 3.0), (2.5, 30.0), (2.0, GaussianSprite.centreDepth(crossSection: k, radius: 2)),
                      (4.0, GaussianSprite.centreDepth(crossSection: k, radius: 4))]
-        for (r, tau) in cases {
-            let drawn = try totalLight(studioShot([burst(radius: r, opticalDepth: tau)], from: Vec3(1, 0.3, 0.2),
-                                                  distance: distance, ev: 20)) / 3 * pixel * pixel
-            let want = expected(radius: r, opticalDepth: tau)
-            print(String(format: "a Gaussian sprite of %.1f m, τ %.2f: %.4g against %.4g (E K %.4g)", r, tau, drawn, want,
-                         glow * GaussianSprite.crossSection(opticalDepth: tau, radius: r)))
-            XCTAssertEqual(drawn, want, accuracy: 0.03 * want, "r \(r) m, τ \(tau)")
+        // High's variant and the Medium tier's (shaded at the centre, no
+        // noise) draw the same column.
+        for quality in [ParticleQuality.high, .medium] {
+            for (r, tau) in cases {
+                var shot = studioShot([burst(radius: r, opticalDepth: tau)], from: Vec3(1, 0.3, 0.2), distance: distance,
+                                      ev: 20)
+                shot.settings.particle.quality = quality
+                let drawn = try totalLight(shot) / 3 * pixel * pixel
+                let want = expected(radius: r, opticalDepth: tau)
+                print(String(format: "%@: a Gaussian sprite of %.1f m, τ %.2f: %.4g against %.4g (E K %.4g)",
+                             quality.rawValue, r, tau, drawn, want,
+                             glow * GaussianSprite.crossSection(opticalDepth: tau, radius: r)))
+                XCTAssertEqual(drawn, want, accuracy: 0.03 * want, "\(quality): r \(r) m, τ \(tau)")
+            }
         }
+        // Sunlit, the Medium tier's puff is shaded at its centre, High's at
+        // its shading point with its own column's shadow: the same light,
+        // within a fifth, but not the same image.
+        var lit = burst(radius: 4, opticalDepth: 3)
+        lit.custom?.albedo = ParticleColor(gray: 1)
+        lit.custom?.emission = .black
+        var light: [ParticleQuality: Double] = [:]
+        for quality in [ParticleQuality.high, .medium] {
+            var shot = studioShot([lit], from: Vec3(1, 0.3, 0.2), distance: distance, ev: 12)
+            shot.settings.particle.quality = quality
+            light[quality] = try totalLight(shot)
+        }
+        let high = try XCTUnwrap(light[.high]), medium = try XCTUnwrap(light[.medium])
+        print(String(format: "a sunlit Gaussian sprite: High %.4g, Medium %.4g", high, medium))
+        XCTAssertGreaterThan(high, 0)
+        XCTAssertNotEqual(high, medium, "the Medium tier's variant is drawn")
+        XCTAssertEqual(medium / high, 1, accuracy: 0.2)
     }
 }

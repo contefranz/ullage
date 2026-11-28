@@ -104,7 +104,11 @@ public final class ParticleChunkPass: RenderPass {
 /// Smoke, steam, spray: lit soft billboards through R6's weighted-blended
 /// OIT layer at half resolution (none at the Low tier). Two draws of the
 /// smoke list: P3's billboards, and the Gaussian sprites (sprite v2,
-/// `ParticleSprite.gaussian`), each skipping the other's particles.
+/// `ParticleSprite.gaussian`), each skipping the other's particles. The
+/// Gaussian sprites take the Medium tier's cheaper variant
+/// (`particle_gaussian_fragment_medium`) when their shading is 0
+/// (`ParticleSystem.gaussianShading`: at `ParticleQuality.medium`, or in
+/// LR4's static fallback on the pad); High's cross-fades to it.
 @MainActor
 public final class ParticleSmokeEffect: HalfResEffect {
     public let name = "Particle smoke"
@@ -112,6 +116,7 @@ public final class ParticleSmokeEffect: HalfResEffect {
     let system: ParticleSystem
     private var pipeline: MTLRenderPipelineState?
     private var gaussian: MTLRenderPipelineState?
+    private var gaussianMedium: MTLRenderPipelineState?
 
     public init(system: ParticleSystem) {
         self.system = system
@@ -124,6 +129,8 @@ public final class ParticleSmokeEffect: HalfResEffect {
                                   layer: .oit)
         gaussian = try s.pipeline(library, vertex: "particle_gaussian_vertex", fragment: "particle_gaussian_fragment",
                                   layer: .oit)
+        gaussianMedium = try s.pipeline(library, vertex: "particle_gaussian_vertex",
+                                        fragment: "particle_gaussian_fragment_medium", layer: .oit)
     }
 
     /// The reconstruction's codes (LR0): its smoke writes clip codes.
@@ -141,9 +148,12 @@ public final class ParticleSmokeEffect: HalfResEffect {
         enc.setFragmentTexture(noise.texture, index: 0)
         enc.setFragmentSamplerState(noise.sampler, index: 0)
         system.draw(.smoke, on: enc)
-        if let gaussian {
-            enc.setRenderPipelineState(gaussian)
+        if let sprites = mediumSprites(f) ? gaussianMedium : gaussian {
+            enc.setRenderPipelineState(sprites)
             system.draw(.smoke, on: enc)
         }
     }
+
+    /// The Gaussian sprites take the Medium tier's variant this frame.
+    func mediumSprites(_ f: FrameContext) -> Bool { system.gaussianShading(in: f) <= 0 }
 }

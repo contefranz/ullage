@@ -130,6 +130,47 @@ final class LaunchSequenceSceneTests: XCTestCase {
     // 20 s of flight every request of P4's has its own seed, and the jets'
     // and clouds' counts carry their fractions, so neither the particles nor
     // their noise fall into a period.
+    func testGaussianSpritesFallBackWhileTheExitsPassTheMLBase() throws {
+        // LR4's static fallback on the pad (look round 2, decision 2): the
+        // Gaussian sprites take the Medium tier's variant while the exits are
+        // 17.5-43 m above the deck, where LR0's ledger has the ML-base frame
+        // over 13.0 ms (T+4.9-7 s), fading over about half a second each
+        // side; keyed on the exits' height.
+        let shading = LaunchEffects.gaussianShading(exitHeight:)
+        XCTAssertEqual(shading(PadExhaust.exitHeightOnPad), 1, "on the pad")
+        XCTAssertEqual(shading(13), 1)
+        XCTAssertEqual(shading(15.25), 0.5, accuracy: 1e-12)
+        for h in [17.5, 30, 43] { XCTAssertEqual(shading(h), 0, "\(h) m") }
+        XCTAssertEqual(shading(46.75), 0.5, accuracy: 1e-12)
+        for h in [50.5, 400] { XCTAssertEqual(shading(h), 1, "\(h) m") }
+        // In the live launch, frame by frame at 20 a second.
+        let (sim, camera) = try open()
+        sim.stage(sim.focus!)
+        let run = LaunchEffectsTests.Run(sim, camera)
+        run.frame()
+        var frames: [(range: Double, shading: Double)] = []
+        while sim.terminalCount!.rangeTime(at: sim.time) < 9 {
+            sim.advance(by: 1.0 / 20)
+            run.realTime += 1.0 / 20
+            let out = run.frame()
+            frames.append((sim.terminalCount!.rangeTime(at: sim.time), out.gaussianShading))
+        }
+        func at(_ t: Double) -> Double { frames.min { abs($0.range - t) < abs($1.range - t) }!.shading }
+        XCTAssertEqual(at(3), 1, "the ML base at T+3 s has room")
+        XCTAssertEqual(at(5.5), 0, "at T+5.5 s it has none")
+        XCTAssertEqual(at(8), 1, "T+8 s at High")
+        let medium = frames.filter { $0.shading == 0 }.map(\.range)
+        let fading = frames.filter { $0.shading > 0 && $0.shading < 1 }.map(\.range)
+        print(String(format: "the Gaussian sprites at Medium from T+%.2f to %.2f s, fading over %d frames",
+                     medium.first ?? .nan, medium.last ?? .nan, fading.count))
+        XCTAssertEqual(medium.first ?? 0, 4.9, accuracy: 0.15)
+        XCTAssertEqual(medium.last ?? 0, 7.0, accuracy: 0.15)
+        XCTAssert((8...28).contains(fading.count), "about half a second each side")
+        for (a, b) in zip(frames, frames.dropFirst()) {
+            XCTAssertLessThan(abs(b.shading - a.shading), 0.25, "no pop at T+\(b.range) s")
+        }
+    }
+
     func testEmissionNeverRepeats() throws {
         let (sim, camera) = try open()
         sim.stage(sim.focus!)
