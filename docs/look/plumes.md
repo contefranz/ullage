@@ -718,13 +718,19 @@ High (32 steps); the plan's budget is 1.5 ms on the pad and 0.5 ms in
 LEO, for the default physical look.
 
 - **The fluctuations** (2026-11-28, look round 2, LR3 PR1, after its
-  review), against main 546c8ef measured back to back, both with the
-  weather fields (main / now, ms, three runs each): the ML base at T+5.5 s,
-  LR0's worst pad frame (`p2-cost-pad-base-5s`, new) 6.71-6.87 /
-  6.84-6.99; the pad at T+8 s 2.60-2.66 / 2.42-2.53; the ascent 3.75-3.88 /
-  3.51-3.59; max-Q 3.73-3.77 / 3.64-3.75; staging 4.74-4.92 / 4.84-4.93
-  (auto 5.17-5.58 / 5.47-5.76); the S-II 10 s after staging 4.74-5.01 /
-  4.09-4.36. Run to run a shot moves 0.1-0.4 ms. What pays for the
+  fix-checks), against main 51afb16, interleaved over four rounds on a
+  quiet machine (no other build or test), both with the weather fields
+  and settled (main / now, ms, the rounds whose "off" frames held
+  steady): the ML base at T+5.5 s, LR0's worst pad frame
+  (`p2-cost-pad-base-5s`, new) 8.13-8.65 / 8.02-8.05 (−0.36); max-Q
+  4.25-4.36 / 4.07-4.21 (−0.20); staging 5.57-5.66 / 4.75 (−0.87); with
+  auto exposure 6.24-6.92 / 5.38-5.63 (−1.15); the S-II 10 s after
+  staging 5.70-5.89 / 4.96-5.09 (−0.75). The GPU ran 10-15 % slower that
+  hour than in the runs before (the "off" frames 8.5-8.9 ms at the ML
+  base, 7.7 before) but alike through the interleaved rounds; on an
+  earlier quiet run (the previous head, before the solid motors' billows
+  went) the ML base was −0.14, max-Q −0.13, staging −0.11, the S-II −0.54.
+  Run to run a shot moves 0.1-0.4 ms. What pays for the
   fluctuations' own sums (about 0.4 ms at max-Q, spread over every
   overlapping member's sample, not in any one function):
   - the noise is read only until the plume in front of the sample is 90 %
