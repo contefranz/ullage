@@ -27,6 +27,10 @@ public struct PlumeSettings: Codable, Equatable {
     /// The eddies' noise; off, the march draws `PlumeLook`'s field as the
     /// reference march does (tests).
     public var turbulence = true
+    /// The mixing jets' smoke lit through LR5's smoke scattering function
+    /// (its two-stream, `SmokeStreamsTable`); off, by single scattering as
+    /// every other plume (look-dev and tests).
+    public var smokeScattering = true
     /// Level of detail by a cluster's size on screen, pixels across its
     /// longest extent: marched from `marchPixels`, an impostor from
     /// `impostorPixels`, nothing below (the vessel's far point carries it).
@@ -53,8 +57,8 @@ public struct PlumeSettings: Codable, Equatable {
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case enabled, quality, readable, model, nozzleGlow, turbulence, marchPixels, impostorPixels, jetMarchDistance, testEngines,
-             sootScale, sootExit
+        case enabled, quality, readable, model, nozzleGlow, turbulence, smokeScattering, marchPixels, impostorPixels,
+             jetMarchDistance, testEngines, sootScale, sootExit
     }
 
     public init(from decoder: Decoder) throws {
@@ -66,6 +70,7 @@ public struct PlumeSettings: Codable, Equatable {
         model = try c.decodeIfPresent(PlumeLookModel.self, forKey: .model) ?? d.model
         nozzleGlow = try c.decodeIfPresent(Bool.self, forKey: .nozzleGlow) ?? d.nozzleGlow
         turbulence = try c.decodeIfPresent(Bool.self, forKey: .turbulence) ?? d.turbulence
+        smokeScattering = try c.decodeIfPresent(Bool.self, forKey: .smokeScattering) ?? d.smokeScattering
         marchPixels = try c.decodeIfPresent(Double.self, forKey: .marchPixels) ?? d.marchPixels
         impostorPixels = try c.decodeIfPresent(Double.self, forKey: .impostorPixels) ?? d.impostorPixels
         jetMarchDistance = try c.decodeIfPresent(Double.self, forKey: .jetMarchDistance) ?? d.jetMarchDistance

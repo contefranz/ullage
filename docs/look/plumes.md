@@ -108,27 +108,56 @@ medium, L low (visual, calibrated or assumed).
    (absorption on Elsasser's diffusivity) for the light of the Sun and of
    the ambient scattered many times, through four columns at each step.
    Each member adds its extinction there over a uniform column's chords
-   through the point (times 0.7, P2's self-shadow): towards the Sun, to
-   the member's edge and the whole line; along the ambient's axis, to its
-   up side and the whole line, scaled by the column's aspect as
-   `GaussianMedium.ambientColumn` scales a Gaussian's, which leaves the
-   chord across the column in the axis' plane (a plume climbing under the
-   sky takes its skylight through its sides). The streams come from a
-   table (`SmokeStreamsTable`, LR3 PR1b): `SmokeScattering.streams` for
-   the kerosene smoke's asymmetry on the CPU, 32 × 32 depths (t and what
-   lies below it, mapped t/(t + 2)) × 16 albedos (laid out on
-   1 − √(1 − w)), a 3-D RG16Float texture the march samples three times a
-   step, the Sun's and each side's of the ambient; the header's
-   `orbit_smokeStreamRadiance` and phase put them together as
-   `orbit_smokeSource` does (`plume_smokeLight`). Evaluated per step, the
-   streams' three float3 calls of a dozen exponentials each cost 1.5 ms
-   at max-Q (PR1's measurement). The table holds the streams within 0.006
-   of the flux in, the source within 1.4 % of `SmokeScattering.source`,
-   and the GPU's within 1.2 % (`SmokeStreamsTableTests`,
-   `PlumeSmokeRenderTests`, which checks the columns too). Where both
-   chords are under 0.01 it is the single scattering of both. A mixing
-   jet's cluster takes this whether the turbulence is drawn or not (the
-   march's jet variant, `Plumes.variant`).
+   through the point, times 0.7 (P2's self-shadow factor; L: the trail's
+   Gaussians feed their exact columns, so at the hand-over the two differ
+   by up to that factor): towards the Sun, to the member's edge and the
+   whole line; along the ambient's axis, to its up side and the whole
+   line, scaled by the column's aspect as `GaussianMedium.ambientColumn`
+   scales a Gaussian's, which leaves the chord across the column in the
+   axis' plane (a plume climbing under the sky takes its skylight through
+   its sides).
+   - **The ambient's axis is the local vertical** (L), where
+     SmokeScattering takes SH9's dominant direction: its sky above and the
+     ground below, each side's E/π its own from SH9, per step. Each
+     member's horizontal (the vertical across its axis) is set on the CPU.
+     The two lines lie 49° apart at the ML base at T+5.5 s, SH9's axis
+     leaning to the sunlit sky, and 3° at max-Q, where it points down to
+     the bright ground and clouds (`PlumeSmokeRenderTests`). It spares
+     the march the axis' projection per member and SH9's fluxes held
+     through it.
+   - **The table** (`SmokeStreamsTable`, LR3 PR1b): `SmokeScattering.streams`
+     for the kerosene smoke's asymmetry on the CPU, 32 × 32 depths (t and
+     what lies below it, mapped t/(t + 2)) × 16 values of the streams' k
+     (5/3 at albedo 0 to 0 at 1), each over its fall with depth, about
+     e^(−min(1, k) t) (the beam's or the diffuse field's, smoothed over 0.2
+     about k = 1, the streams' resonance); a 3-D RG16Float texture the
+     march samples three times a step, the Sun's and each side's of the
+     ambient, the fall multiplied back at the query's own k. The header's
+     `orbit_smokeStreamRadiance` and phase put them together as
+     `orbit_smokeSource` does (`plume_smokeLight`). Evaluated per step, the
+     streams' three float3 calls of a dozen exponentials each cost 1.5 ms
+     at max-Q (PR1's measurement). With the relative error floored at a
+     thousandth of the flux in (or of the brightest light), the table
+     holds the streams within 2.6 % and the source within 1.7 %, the
+     shaded side too (the Sun 4-14 deep), and the GPU's light within
+     1.7 % of `SmokeScattering.source` (`SmokeStreamsTableTests`,
+     `PlumeSmokeRenderTests`, which checks the columns too). The fluxes
+     themselves tabulated were off by 30 % to ×2 deep in a column.
+   - Where both chords are under 0.01 it is the single scattering of both.
+   - **It fades into the single scattering as the plume balloons**, v
+     0.85-0.95 (L), as the jet's fluctuations do, so that it is none by
+     the time a kerosene cluster leaves the jet variant (every member's v
+     at 0.95, about 61 km): across it the S-IC's F-1s' light moves 0.25 %
+     (18.8 % without the fade).
+   - A mixing jet's cluster takes this whether the turbulence is drawn or
+     not (the march's jet variant, `Plumes.variant`);
+     `PlumeSettings.smokeScattering` turns it off (look-dev).
+   - **The impostors** (far plumes, `PlumeLook.march` along each station)
+     take it too, through the same columns on the CPU, so the two-stream
+     adds no pop of its own where the march hands over: the S-IC's F-1s
+     4 km off, the impostors over the march move −1.6 % with it (the march
+     +1.8 %, the impostors +0.2 %). The impostors are 35 % over the march
+     there on main too, their own approximations.
    The Sun's illuminance (R4's shadow at eight points spread
    evenly over the part of the ray its own vessel's shadow can cover,
    interpolated, and
@@ -149,9 +178,8 @@ medium, L low (visual, calibrated or assumed).
    outside the luminous column, single scattering. The impostors carry
    each station's response to the ambient and add the same in-scatter in
    their fragment, so they light as the march's single scattering does
-   (the reference march, `PlumeLook.march`, is single scattering: the
-   F-1s' far field 2 km off reads 5.6 % brighter marched through the
-   two-stream, `JetFluctuationsRenderTests`' window).
+   (`PlumeLook.march`, the impostors' and the tests' reference: the mixing
+   jets' smoke through the two-stream too, given the table).
 6. **Air and clouds:** A2's froxels at the plume's light-weighted depth dim
    it and add their light (L·T + a·S). C2's layer and depth codes are read
    texel for texel where they are the march's size, else the nearest of

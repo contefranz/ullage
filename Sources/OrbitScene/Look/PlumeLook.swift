@@ -552,6 +552,25 @@ public struct PlumeMember: Equatable {
     /// from the bent centreline there; in the wall jet along the ground it
     /// meets, the equivalent free jet's, times the ground's share of the
     /// flow.
+    /// The columns this member adds at p for its smoke's light (the
+    /// shader's, plume_member_t's): its extinction there over a uniform
+    /// column's chords through p, times 0.7 (P2's self-shadow, L): towards
+    /// the Sun, to its edge and the whole line; along the vertical, to its
+    /// up side and the whole line, scaled by the column's aspect (the chord
+    /// across it in the vertical's plane). The free jet's geometry.
+    public func columns(at p: Vec3, extinction: Double, sun: Vec3, vertical: Vec3)
+        -> (sunDepth: Double, sunChord: Double, ambientDepth: Double, ambientChord: Double) {
+        let x = (p - exit).dot(axis), radial = p - centre(atX: x), r = radial.length
+        let big = radius(atX: max(x, 0)), qq = min(r / big, 1), unit = 0.7 * extinction * big
+        let lp = sun - axis * sun.dot(axis), sa = lp.length
+        let c = r > 1e-6 && sa > 1e-6 ? radial.dot(lp) / (r * sa) : 0
+        let across = max(1 - qq * qq * (1 - c * c), 0).squareRoot(), slant = unit / max(sa, 0.15)
+        let la = vertical - axis * vertical.dot(axis), horizontal = la.length > 1e-6 ? la.normalized : Vec3.zero
+        let ca = r > 1e-6 ? radial.dot(horizontal) / r : 0
+        let acrossA = max(1 - qq * qq * (1 - ca * ca), 0).squareRoot()
+        return (slant * (across - qq * c), slant * 2 * across, unit * (acrossA - qq * ca), unit * 2 * acrossA)
+    }
+
     public func sample(at p: Vec3, noise: JetFluctuations.Noise? = nil) -> Sample {
         if let i = impingement, let w = i.wallJet(self, at: p) {
             var hot = self
@@ -1236,15 +1255,28 @@ public enum PlumeLook {
     /// about the ray's point at `around.t` (Kulla and Fajardo 2012), as
     /// dense as 1 / (h² + (t - around.t)²), as the shader steps across a
     /// small dense core. With `noise`, the field fluctuates on the noise it
-    /// gives at each point (`JetFluctuations`). The shader's march without
-    /// its jitter and shadows.
+    /// gives at each point (`JetFluctuations`). With `smoke` (the table, the
+    /// local vertical), a mixing jet's smoke (its members' asymmetry the
+    /// table's) is lit as the shader's march lights it (`plume_smokeLight`):
+    /// the columns each member adds, the two-stream through them, faded into
+    /// the single scattering over v 0.85-0.95, the ambient's response its
+    /// light per unit of an isotropic ambient; so the impostors light as
+    /// the march does. The shader's march without its jitter and the
+    /// vessel's and the clouds' shadows.
     public static func march(_ members: [PlumeMember], from origin: Vec3, direction: Vec3,
                              range: ClosedRange<Double>, steps: Int,
                              sun: (direction: Vec3, illuminance: Photometry.RGB)? = nil,
                              ambient: Photometry.RGB = Photometry.RGB(0, 0, 0), phaseDirection: Vec3? = nil,
                              around: (t: Double, h: Double)? = nil,
-                             noise: ((Vec3) -> JetFluctuations.Noise?)? = nil)
+                             noise: ((Vec3) -> JetFluctuations.Noise?)? = nil,
+                             smoke: (table: SmokeStreamsTable, vertical: Vec3)? = nil)
         -> (radiance: Photometry.RGB, transmittance: Double, ambientResponse: Double) {
+        // The two-stream's share: a mixing jet's smoke, faded out as it
+        // balloons (the shader's smokeShare).
+        let smokeShare = smoke.flatMap { sm in
+            members.first.map { abs($0.phaseG - sm.table.asymmetry) < 1e-3 ? 1 - PlumeMember.smoothstep(0.85, 0.95, $0.vacuumBlend) : 0 }
+        } ?? 0
+        let view = phaseDirection ?? direction
         let n = max(steps, 1)
         let uniform = (range.upperBound - range.lowerBound) / Double(n)
         let a = around.map { atan((range.lowerBound - $0.t) / max($0.h, 1e-9)) } ?? 0
@@ -1260,31 +1292,61 @@ public enum PlumeLook {
             }
             let p = origin + direction * at
             var s = PlumeMember.Sample(), phase = 0.0, weight = 0.0
+            var columns = (sunDepth: 0.0, sunChord: 0.0, ambientDepth: 0.0, ambientChord: 0.0)
             let n = noise?(p)
             for m in members {
                 let x = m.sample(at: p, noise: n)
                 s = s + x
                 weight += x.scattering
                 if sun != nil { phase += x.scattering * henyeyGreenstein(cosPhase, m.phaseG) }
+                if smokeShare > 0, let smoke, x.extinction > 0 {
+                    let c = m.columns(at: p, extinction: x.extinction, sun: sun?.direction ?? smoke.vertical,
+                                      vertical: smoke.vertical)
+                    columns = (columns.sunDepth + c.sunDepth, columns.sunChord + c.sunChord,
+                               columns.ambientDepth + c.ambientDepth, columns.ambientChord + c.ambientChord)
+                }
             }
             let sigma = s.extinction
             guard sigma > 0 || s.emission.luminance > 0 else { continue }
             var source = s.emission
+            // The Sun's light and the ambient's per unit of its radiance, per
+            // unit of scattering: single scattering, or the two-stream's share
+            // through the columns.
+            var sunLight = 0.0, ambientLight = 1.0
             if weight > 0 {
                 let p = phase / weight, t = s.tintedScattering
-                if let sun {
-                    source = Photometry.RGB(source.r + t.r * sun.illuminance.r * p,
-                                            source.g + t.g * sun.illuminance.g * p,
-                                            source.b + t.b * sun.illuminance.b * p)
+                sunLight = p
+                if smokeShare > 0, let smoke {
+                    let w = t.g / max(sigma, 1e-30)
+                    let one = Spectrum3(1, 1, 1)
+                    let lit = SmokeScattering.Light(sun: one, ambient: .zero, ambientUp: .zero, ambientDown: .zero,
+                                                    cosView: cosPhase, cosAxis: view.dot(smoke.vertical),
+                                                    sunDepth: columns.sunDepth, sunChord: columns.sunChord,
+                                                    ambientDepth: columns.ambientDepth, ambientChord: columns.ambientChord)
+                    var sky = lit
+                    sky.sun = .zero
+                    sky.ambient = one
+                    sky.ambientUp = one
+                    sky.ambientDown = one
+                    let single = p * exp(-columns.sunDepth)
+                    let viaSun = sun == nil ? 0 : smoke.table.source(albedo: w, light: lit).g / max(w, 1e-30)
+                    let viaSky = smoke.table.source(albedo: w, light: sky).g / max(w, 1e-30)
+                    sunLight = single + smokeShare * (viaSun - single)
+                    ambientLight = 1 + smokeShare * (viaSky - 1)
                 }
-                let a = 1 / (4 * Double.pi)
+                if let sun {
+                    source = Photometry.RGB(source.r + t.r * sun.illuminance.r * sunLight,
+                                            source.g + t.g * sun.illuminance.g * sunLight,
+                                            source.b + t.b * sun.illuminance.b * sunLight)
+                }
+                let a = ambientLight / (4 * Double.pi)
                 source = Photometry.RGB(source.r + a * t.r * ambient.r, source.g + a * t.g * ambient.g,
                                         source.b + a * t.b * ambient.b)
             }
             let step = exp(-sigma * ds)
             let k = sigma > 1e-9 ? (1 - step) / sigma : ds
             l = Photometry.RGB(l.r + t * source.r * k, l.g + t * source.g * k, l.b + t * source.b * k)
-            response += t * s.scattering * k
+            response += t * s.scattering * k * ambientLight
             t *= step
         }
         return (l, t, response)

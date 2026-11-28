@@ -76,7 +76,8 @@ public final class PlumeMarchEffect: HalfResEffect {
         let data = system.frame
         guard pipelines.count == 3, let noise = system.noise, let smoke = system.smokeTable, let fallback,
               !data.marched.isEmpty,
-              let clusters = f.arena.push(data.marched), let members = f.arena.push(data.members) else { return }
+              let clusters = f.arena.push(data.marched), let members = f.arena.push(data.members),
+              let horizontals = f.arena.push(data.horizontals) else { return }
         var u = data.uniforms
         enc.setDepthStencilState(slots.noDepth)
         // Back faces only: each texel once, the camera inside too.
@@ -86,6 +87,7 @@ public final class PlumeMarchEffect: HalfResEffect {
         enc.setFragmentBytes(&u, length: MemoryLayout<PlumeFrameGPU>.stride, index: 0)
         enc.setFragmentBuffer(clusters.buffer, offset: clusters.offset, index: 1)
         enc.setFragmentBuffer(members.buffer, offset: members.offset, index: 2)
+        enc.setFragmentBuffer(horizontals.buffer, offset: horizontals.offset, index: 3)
         enc.setFragmentTexture(noise.texture, index: 0)
         enc.setFragmentSamplerState(noise.sampler, index: 0)
         enc.setFragmentTexture(f.textures[.cloudLayer] ?? fallback, index: 1)

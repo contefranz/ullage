@@ -24,6 +24,7 @@ struct PlumeFrame {
                         // next station's less it, z its r.m.s. over the mean, w the next's less it
                         // (JetFluctuations.thresholds, .spreads)
     float4 layers[40];  // its bands' layers, two a band: x the phase in its life, yzw its offset (tiles)
+    float4 vertical;    // xyz: the local vertical (world, unit), the mixing jets' smoke's ambient axis
 };
 
 struct PlumeCluster {
@@ -620,7 +621,7 @@ inline float plume_mixedness(const device PlumeMember &m, float x, float r, floa
 template <int MODE>
 inline void plume_member_t(thread PlumeSample &s, const device PlumeMember &m, int index, float3 p,
                            constant PlumeFrame &pf, thread PlumeNoiseAt &na, texture3d<float> noise, sampler ns,
-                           thread float4 &columns, float3 sunDir, float3 ambientAxis) {
+                           thread float4 &columns, float3 sunDir, float3 horizontal) {
     float3 d = p - m.exit.xyz;
     float x = dot(d, m.axis.xyz);
     float upstream = m.structure.w, length_ = m.axis.w;
@@ -839,9 +840,9 @@ inline void plume_member_t(thread PlumeSample &s, const device PlumeMember &m, i
             columns.x += slant * (across - qq * c);
             if (MODE == 2) {
                 columns.y += slant * 2.0 * across;
-                float3 la = ambientAxis - m.axis.xyz * dot(ambientAxis, m.axis.xyz);
-                float sl = length(la);
-                float ca = r > 1e-6 && sl > 1e-6 ? dot(radial / r, la / sl) : 0.0;
+                // The ambient's axis across the member, unit (the vertical
+                // less its share along the axis; 0 along it), on the CPU.
+                float ca = r > 1e-6 ? dot(radial / r, horizontal) : 0.0;
                 float acrossA = sqrt(max(1.0 - qq * qq * (1.0 - ca * ca), 0.0));
                 columns.z += unit * (acrossA - qq * ca);
                 columns.w += unit * 2.0 * acrossA;
@@ -854,8 +855,8 @@ inline void plume_member_t(thread PlumeSample &s, const device PlumeMember &m, i
 // The member's fluctuating field (the march's, the tests' probes).
 inline void plume_member(thread PlumeSample &s, const device PlumeMember &m, int index, float3 p,
                          constant PlumeFrame &pf, thread PlumeNoiseAt &na, texture3d<float> noise, sampler ns,
-                         thread float4 &columns, float3 sunDir, float3 ambientAxis) {
-    plume_member_t<2>(s, m, index, p, pf, na, noise, ns, columns, sunDir, ambientAxis);
+                         thread float4 &columns, float3 sunDir, float3 horizontal) {
+    plume_member_t<2>(s, m, index, p, pf, na, noise, ns, columns, sunDir, horizontal);
 }
 
 // The radius about the axis at x within which most of a member's field
@@ -958,14 +959,24 @@ inline float3 plume_sh9InScatter(constant LightingUniforms &lighting, float3 v, 
 // tabulated on the CPU for its asymmetry (SmokeStreamsTable, in the
 // pf.params.w's): the diffuse downward flux (less the direct beam) and the
 // upward flux at depth t, u above the column's far side, per unit flux
-// into its top, for albedo w, sampled trilinearly on its grid (t and u
-// mapped t/(t + 2) on 32 points, w on 16 laid out on 1 - √(1 - w):
-// SmokeStreamsTable's depthPoints, albedoPoints and scale).
-inline float2 plume_smokeStreams(texture3d<float> table, sampler linear, float t, float u, float w) {
-    float pt = max(t, 0.0) / (max(t, 0.0) + 2.0), pu = max(u, 0.0) / (max(u, 0.0) + 2.0);
-    float pw = 1.0 - sqrt(1.0 - clamp(w, 0.0, 1.0));
-    float3 c = float3((pt * 31.0 + 0.5) / 32.0, (pu * 31.0 + 0.5) / 32.0, (pw * 15.0 + 0.5) / 16.0);
-    return table.sample(linear, c).xy;
+// into its top, for the streams' k (plume_smokeK). The table holds them
+// over their fall with depth, e^(-m t), m the lesser of 1 and k smoothed
+// about k = 1 (SmokeStreamsTable.decay), sampled trilinearly on its grid:
+// t and u mapped t/(t + 2) on 32 points, k from 5/3 to 0 on 16
+// (SmokeStreamsTable's depthPoints, albedoPoints, scale and kMax).
+inline float plume_smokeK(float w, float g) {
+    w = clamp(w, 0.0, 1.0);
+    float a = (5.0 / 3.0) * (1.0 - w);
+    return sqrt(a * (a + w * (1.0 - g)));
+}
+
+inline float2 plume_smokeStreams(texture3d<float> table, sampler linear, float t, float u, float k) {
+    t = max(t, 0.0);
+    u = max(u, 0.0);
+    float3 c = float3((t / (t + 2.0) * 31.0 + 0.5) / 32.0, (u / (u + 2.0) * 31.0 + 0.5) / 32.0,
+                      ((1.0 - 0.6 * k) * 15.0 + 0.5) / 16.0);
+    float m = 0.5 * (1.0 + k - sqrt((1.0 - k) * (1.0 - k) + 0.04));
+    return table.sample(linear, c).xy * exp(-m * t);
 }
 
 // A mixing jet's smoke's light per unit albedo (SmokeScattering.source over
@@ -980,7 +991,7 @@ inline float2 plume_smokeStreams(texture3d<float> table, sampler linear, float t
 // the light the two-stream scatters many times, the Sun's and each side's
 // of the ambient, from the table.
 inline float3 plume_smokeLight(float3 sun, float3 ambient, float3 ambientUp, float3 ambientDown, float cosSun,
-                               float cosAxis, float phase, float4 columns, float w, texture3d<float> table,
+                               float cosAxis, float phase, float4 columns, float w, float g, texture3d<float> table,
                                sampler linear) {
     float up = clamp(columns.z, 0.0, columns.w), below = columns.w - up;
     float fromUp = exp(-up), fromDown = exp(-below);
@@ -989,9 +1000,10 @@ inline float3 plume_smokeLight(float3 sun, float3 ambient, float3 ambientUp, flo
                                 (wu * fromUp + wd * fromDown) / max(wu + wd, float3(1e-30)), wu + wd > 1e-30);
     float3 light = sun * (phase * exp(-columns.x)) + ambient * unscattered;
     if (max(columns.y, columns.w) >= 0.01) {
-        float2 st = plume_smokeStreams(table, linear, columns.x, max(columns.y - columns.x, 0.0), w);
-        float2 sa = plume_smokeStreams(table, linear, up, below, w);
-        float2 sb = plume_smokeStreams(table, linear, below, up, w);
+        float k = plume_smokeK(w, g);
+        float2 st = plume_smokeStreams(table, linear, columns.x, max(columns.y - columns.x, 0.0), k);
+        float2 sa = plume_smokeStreams(table, linear, up, below, k);
+        float2 sb = plume_smokeStreams(table, linear, below, up, k);
         light += sun * orbit_smokeStreamRadiance(float3(st.x), float3(st.y), -cosSun)
             + M_PI_F * (ambientUp * orbit_smokeStreamRadiance(float3(sa.x), float3(sa.y), -cosAxis)
                         + ambientDown * orbit_smokeStreamRadiance(float3(sb.x), float3(sb.y), cosAxis));
@@ -1006,7 +1018,8 @@ template <int MODE>
 inline EffectVolumeOut plume_march(PlumeProxyOut in, constant FrameUniforms &frame, constant EffectSlotUniforms &e,
                                    constant AtmosphereUniforms &air, constant LightingUniforms &lighting,
                                    constant PlumeFrame &pf, const device PlumeCluster *clusters,
-                                   const device PlumeMember *members, texture3d<float> noise,
+                                   const device PlumeMember *members, const device float4 *horizontals,
+                                   texture3d<float> noise,
                                    texture2d<float> cloudLayer, texture2d<float> cloudDepth,
                                    texture2d<float> halfResDepth, depth2d_array<float> shadowAtlas,
                                    texture2d<float> cloudShadow, texture3d<float> froxels, texture3d<float> smokeTable,
@@ -1136,12 +1149,15 @@ inline EffectVolumeOut plume_march(PlumeProxyOut in, constant FrameUniforms &fra
     float jitter = plume_jitter(in.position.xy, pf.params.x);
     float3 sunDir = pf.sun.xyz;
     float3 sunLux = pf.sunLight.rgb * c.v.w;
-    // A mixing jet's smoke (MODE 2): the ambient as smoke takes it
-    // (SmokeScattering.ambient), its axis and E/π along and against it,
-    // once a fragment; its in-scatter by each step's phase below.
-    SmokeAmbient smoke = {float3(0.0), float3(0.0), float3(0.0), float3(0.0, 0.0, 1.0)};
-    if (MODE == 2) { smoke = orbit_smokeAmbient(lighting, view, 0.0, pf.ambient.rgb); }
-    float cosSun = dot(view, sunDir), cosAxis = clamp(dot(view, smoke.axis), -1.0, 1.0);
+    // Its share of the two-stream: all of it while the jet mixes, faded out
+    // as the free expansion takes the plume over (v 0.85-0.95, as the jet's
+    // fluctuations fade), so that it is none by the time the cluster leaves
+    // this variant (Plumes.variant: every member's v at 0.95).
+    float smokeShare = MODE == 2 ? 1.0 - plume_smoothstep(0.85, 0.95, members[first_].simons.x) : 0.0;
+    // A mixing jet's smoke takes the ambient along the local vertical (its sky
+    // above, the ground below; SmokeScattering's axis is SH9's dominant
+    // direction, which near the ground is about it, L).
+    float cosSun = dot(view, sunDir), cosAxis = clamp(dot(view, pf.vertical.xyz), -1.0, 1.0);
     // R4's shadow at eight points evenly over the part of the ray its
     // vessel's shadow can cover (the cluster's capsule, c.reserved[2-3],
     // swept away from the Sun), interpolated between them, and lit outside
@@ -1243,13 +1259,15 @@ inline EffectVolumeOut plume_march(PlumeProxyOut in, constant FrameUniforms &fra
         PlumeNoiseAt na = {members, first_, count, wm, transmittance < 0.1, float2(0.0)};
         if (wm < 1.0) {
             for (int k = 0; k < count; k++) {
-                plume_member_t<MODE>(x, members[first_ + k], k, p, pf, na, noise, ns, columns, sunDir, smoke.axis);
+                plume_member_t<MODE>(x, members[first_ + k], k, p, pf, na, noise, ns, columns, sunDir,
+                                     horizontals[first_ + k].xyz);
             }
         }
         if (wm > 0.0) {
             PlumeSample y = {0.0, 0.0, float3(0.0), 0.0, float3(0.0)};
             float4 columnsY = float4(0.0);
-            plume_member_t<MODE>(y, members[first_ + count], count, p, pf, na, noise, ns, columnsY, sunDir, smoke.axis);
+            plume_member_t<MODE>(y, members[first_ + count], count, p, pf, na, noise, ns, columnsY, sunDir,
+                                 horizontals[first_ + count].xyz);
             x.absorption = mix(x.absorption, y.absorption, wm);
             x.scattering = mix(x.scattering, y.scattering, wm);
             x.emission = mix(x.emission, y.emission, wm);
@@ -1294,13 +1312,21 @@ inline EffectVolumeOut plume_march(PlumeProxyOut in, constant FrameUniforms &fra
             }
             float3 sun = sunLux * shadow;
             float phase = plume_phase(cosSun, g);
-            if (MODE == 2 && abs(g - pf.params.w) < 1e-3) {
+            if (MODE == 2 && smokeShare > 0.0 && abs(g - pf.params.w) < 1e-3) {
                 // A mixing jet's smoke (the F-1s in air, whose far field
                 // becomes the trail and the launch cloud) is lit by LR5's
                 // scattering function, as they are (plume_smokeLight; its
-                // smoke is grey: soot, condensate).
-                source += x.tinted * plume_smokeLight(sun, ambient, smoke.up, smoke.down, cosSun, cosAxis, phase, columns,
-                                                      x.tinted.g / sigma, smokeTable, linear);
+                // smoke is grey: soot, condensate), faded into the single
+                // scattering as the plume balloons.
+                // E/π from the sky above and the ground below, per step
+                // (not held through the march).
+                bool probe = lighting.probe.w > 0.5;
+                float3 above = probe ? orbit_sh9Irradiance(lighting, pf.vertical.xyz) : pf.ambient.rgb;
+                float3 under = probe ? orbit_sh9Irradiance(lighting, -pf.vertical.xyz) : pf.ambient.rgb;
+                float3 light = plume_smokeLight(sun, ambient, above, under, cosSun, cosAxis, phase, columns,
+                                                x.tinted.g / sigma, g, smokeTable, linear);
+                if (smokeShare < 1.0) { light = mix(sun * (phase * exp(-columns.x)) + ambient, light, smokeShare); }
+                source += x.tinted * light;
             } else {
                 // Every other cluster (the ice fans, the ballooned plumes, a
                 // mixing jet whose smoke the table does not hold; none hands
@@ -1374,6 +1400,7 @@ inline EffectVolumeOut plume_march(PlumeProxyOut in, constant FrameUniforms &fra
     constant AtmosphereUniforms &air [[buffer(ORBIT_BUFFER_ATMOSPHERE)]], \
     constant LightingUniforms &lighting [[buffer(ORBIT_BUFFER_LIGHTING)]], constant PlumeFrame &pf [[buffer(0)]], \
     const device PlumeCluster *clusters [[buffer(1)]], const device PlumeMember *members [[buffer(2)]], \
+    const device float4 *horizontals [[buffer(3)]], \
     texture3d<float> noise [[texture(0)]], texture2d<float> cloudLayer [[texture(1)]], \
     texture2d<float> cloudDepth [[texture(2)]], \
     texture2d<float> halfResDepth [[texture(ORBIT_EFFECT_TEXTURE_HALFRES_DEPTH)]], \
@@ -1384,17 +1411,17 @@ inline EffectVolumeOut plume_march(PlumeProxyOut in, constant FrameUniforms &fra
     sampler linear [[sampler(ORBIT_SAMPLER_LINEAR_CLAMP)]], sampler shadowCompare [[sampler(ORBIT_SAMPLER_SHADOW_COMPARE)]]
 
 fragment EffectVolumeOut plume_march_fragment(PLUME_MARCH_ARGUMENTS) {
-    return plume_march<2>(in, frame, e, air, lighting, pf, clusters, members, noise, cloudLayer, cloudDepth,
+    return plume_march<2>(in, frame, e, air, lighting, pf, clusters, members, horizontals, noise, cloudLayer, cloudDepth,
                           halfResDepth, shadowAtlas, cloudShadow, froxels, smokeTable, ns, linear, shadowCompare);
 }
 
 fragment EffectVolumeOut plume_march_billow_fragment(PLUME_MARCH_ARGUMENTS) {
-    return plume_march<1>(in, frame, e, air, lighting, pf, clusters, members, noise, cloudLayer, cloudDepth,
+    return plume_march<1>(in, frame, e, air, lighting, pf, clusters, members, horizontals, noise, cloudLayer, cloudDepth,
                           halfResDepth, shadowAtlas, cloudShadow, froxels, smokeTable, ns, linear, shadowCompare);
 }
 
 fragment EffectVolumeOut plume_march_still_fragment(PLUME_MARCH_ARGUMENTS) {
-    return plume_march<0>(in, frame, e, air, lighting, pf, clusters, members, noise, cloudLayer, cloudDepth,
+    return plume_march<0>(in, frame, e, air, lighting, pf, clusters, members, horizontals, noise, cloudLayer, cloudDepth,
                           halfResDepth, shadowAtlas, cloudShadow, froxels, smokeTable, ns, linear, shadowCompare);
 }
 
