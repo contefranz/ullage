@@ -123,8 +123,9 @@ media above) in R6's volumes layer. PR1's puffs are retired.
   The jet still runs u over the air there (148 m/s over 37 m/s at T+15 s),
   so that is every 25 V/(V + u) m of the path through the air (the ground
   chord less the wind's drift); as the jet slows they close up, as the
-  exhaust does. Each carries P2's column over 25 m, the jet's top-hat state
-  and its heat (λ times the exhaust's heat, less the work it did on the
+  exhaust does. Each carries P2's column over its local spacing while it
+  crosses P2's window (25 m laid), then keeps that extinction (`Node
+  .carried`); with it the jet's top-hat state and its heat (λ times the exhaust's heat, less the work it did on the
   moving vehicle, V(v_e − V/2) per kg with v_e the F-1's exit velocity as
   P2's jet has it, 3,016 m/s; 1.4 MJ/kg of 11.7 at 500 m/s), and less what
   the flames radiate), and the air at its height:

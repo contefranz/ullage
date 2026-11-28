@@ -331,9 +331,10 @@ public enum TrailColumn {
         }
     }
 
-    /// A node of the trail: `spacing` metres of exhaust left in the air at
-    /// `laid`, where P2's plume handed it over, as one Gaussian whose every
-    /// parameter is closed form in its age:
+    /// A node of the trail: the exhaust of `spacing` metres of the jet at
+    /// the joint (a lattice step), left in the air at `laid` where P2's
+    /// plume handed it over, as one Gaussian whose every parameter is
+    /// closed form in its age:
     /// - its cross-section (`section`): P2's column's Gaussian width σ0, grown
     ///   as the jet goes on spreading in the coflow (`Coflow`, from the
     ///   hand-over's top-hat jet: σ0 b(a)/b0) and as the line thermal
@@ -342,12 +343,14 @@ public enum TrailColumn {
     ///   and stretched by the wind's shear with the line it lies on;
     /// - its place: where laid, carried on the wind, risen by the thermal,
     ///   and drifted back along the path by the jet's excess speed;
-    /// - its extinction: the column's cross-section per metre times its
-    ///   spacing at the joint, conserved as it spreads (κ λ for the smoke's
-    ///   mass), faded in linearly in how far it has gone from the window's
-    ///   start, U a + ½ A a² plus the jet's drift (P2 fading out as the
-    ///   complement of that ramp seen through σ along, `PlumeAirflow
-    ///   .trailFade`).
+    /// - its extinction: P2's column per metre times its local spacing while
+    ///   it crosses the window (so the line there is P2's column however
+    ///   the jet closes the nodes up), then times that spacing as it
+    ///   crossed, conserved as it spreads (κ λ for the smoke's mass;
+    ///   `carried`), and its `share` of the exhaust; faded in linearly in
+    ///   how far it has gone from the window's start, U a + ½ A a² plus the
+    ///   jet's drift (P2 fading out as the complement of that ramp seen
+    ///   through σ along, `PlumeAirflow.trailFade`).
     public struct Node: Equatable {
         public var laid: Epoch
         /// Where laid, the anchor's axes (m); the path's direction there
@@ -358,8 +361,9 @@ public enum TrailColumn {
         public var up: Vec3
         /// The wind at its height, the anchor's axes (m/s).
         public var wind: Vec3
-        /// The metres of the jet at the joint it stands for: P2's column
-        /// per metre times it is its extinction.
+        /// The metres of the jet at the joint it stands for, the lattice's
+        /// step (25 m): nodes are laid `spacing` / (V + u0) s apart, and its
+        /// local spacing laid (`Section.spacing`) is this.
         public var spacing: Double
         /// P2's column at the hand-over, the jet there, its heat per metre
         /// (J/m) and the air.

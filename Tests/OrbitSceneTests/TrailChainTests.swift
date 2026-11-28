@@ -303,9 +303,9 @@ final class TrailChainTests: XCTestCase {
                     ?? TrailChain.media(s.framed, at: s.now, in: s.frame, head: head)
                 let drawn = near(all)
                 if s.phase == 0 && camera != nil && about && label.hasPrefix("side-on 2.5") {
-                    let started = CFAbsoluteTimeGetCurrent()
+                    let started = ProcessInfo.processInfo.systemUptime
                     for _ in 0..<5 { _ = Self.drawn(s, camera: camera!) }
-                    let ms = (CFAbsoluteTimeGetCurrent() - started) / 5 * 1e3
+                    let ms = (ProcessInfo.processInfo.systemUptime - started) / 5 * 1e3
                     print(String(format: "TrailChainTests: T+%.0f s: %d nodes drawn as %d media from %@ in %.2f ms",
                                  s.t, s.framed.count, all.count, label, ms))
                     XCTAssertLessThan(all.count, s.framed.count, "T+\(s.t) s: merged far off")
@@ -356,12 +356,31 @@ final class TrailChainTests: XCTestCase {
     /// and the
     /// extinction laid in each 2 km of height within 8 % (where the frames
     /// take the live hand-over the others take the model's, within 6 %).
+    /// Printed: what laying costs on the CPU, the rebuild's frame (every
+    /// effect) and each node's own construction (its moments' table), and
+    /// the most nodes one 1000× warp frame lays.
     func testWarpAndRebuildLayTheSameColumn() throws {
         let fine = try XCTUnwrap(Self.fine.first { $0.t == 75 })
         let warped = Self.open()
         Self.fly(warped, to: 75, step: 1_000.0 / 60)
         let rebuilt = LaunchEffectsTests.Run(warped.sim, warped.camera)
+        let started = ProcessInfo.processInfo.systemUptime
         rebuilt.frame()
+        let rebuildTime = ProcessInfo.processInfo.systemUptime - started
+        let nodes = rebuilt.effects.trail.chain.nodes
+        let built = ProcessInfo.processInfo.systemUptime
+        let copies = nodes.map { n in
+            TrailColumn.Node(laid: n.laid, position: n.position, tangent: n.tangent, up: n.up, wind: n.wind, spacing: n.spacing,
+                             column: n.column, coflow: n.coflow, heat: n.heat, air: n.air, window: n.window,
+                             acceleration: n.acceleration, share: n.share, windowColumns: n.windowColumns)
+        }
+        let perNode = (ProcessInfo.processInfo.systemUptime - built) / Double(max(nodes.count, 1))
+        XCTAssertEqual(copies, nodes)
+        let perWarpFrame = (0..<nodes.count).map { i in
+            nodes[i...].prefix { $0.laid - nodes[i].laid < 1_000.0 / 60 }.count
+        }.max() ?? 0
+        print(String(format: "TrailChainTests: laying: the rebuild's frame %.0f ms (%d nodes); a node %.1f µs to build; a 1000× warp frame lays up to %d nodes, %.1f ms of them",
+                     rebuildTime * 1e3, nodes.count, perNode * 1e6, perWarpFrame, Double(perWarpFrame) * perNode * 1e3))
         let want = Self.bands(fine.framed, now: fine.now)
         for (label, nodes) in [("1000× warp", warped.effects.trail.chain.nodes), ("rebuilt", rebuilt.effects.trail.chain.nodes)] {
             XCTAssertEqual(Double(nodes.count), Double(fine.framed.count), accuracy: 0.03 * Double(fine.framed.count), label)
