@@ -375,36 +375,48 @@ exhaust strikes it, as far as the heat goes.
   cold and its rate about 5 % high. The root is bracketed below the
   boiling point, which keeps it off a false root above water's critical
   point, in the clouds' first seconds after ignition at up to about
-  1,300 K (`testDropStaysBelowBoilingInHotAir`). The rate is ventilated as
-  they fall at their terminal speed (Pruppacher and Klett 1997; Gunn and
-  Kinzer 1949); the air's properties are at its temperature, not the
-  film's, and Stefan's flow is left out (L, about 10 % on the lives). The
-  drop sits 0.8-1.0 K below ASHRAE's thermodynamic wet bulb at 70-80 °C,
-  the Lewis number's share: its heat diffuses a little slower than its
-  vapour, which the adiabatic saturation leaves out
-  (`testDropSitsAtItsWetBulb`). What evaporates
-  becomes the cloud's vapour and takes its latent heat from the cloud's
-  buoyancy. A cloud's drops are of every age: their count falls as the
-  oldest are gone, N over a fresh drop's life (a population closure, L).
+  1,300 K (`testDropStaysBelowBoilingInHotAir`). Stefan's flow is on both
+  the heat and the vapour, (K/c_pv) ln(1 + B_T) = ρ D_v ln(1 + B_M)
+  (Spalding's transfer numbers, as Abramzon and Sirignano 1989 put them),
+  and the film's properties are at the 1/3 rule's temperature and
+  composition (Hubbard, Denny and Mills 1975), M: with the air's own the
+  drops evaporated 1.17 times too fast at 415 K and 2.1-2.5 times at
+  1,000-1,250 K, the clouds' first seconds. The film's conductivity and
+  diffusivity are the air's, extrapolated, the steam's own left out (L);
+  the vapour's specific heat JANAF's. The rate is ventilated as they fall
+  at their terminal speed (Pruppacher and Klett 1997; Gunn and Kinzer
+  1949). The drop sits 1.0-1.15 K below ASHRAE's thermodynamic wet bulb
+  at 70-80 °C, the Lewis number's share: its heat diffuses a little slower
+  than its vapour, which the adiabatic saturation leaves out
+  (`testDropSitsAtItsWetBulb`). What evaporates becomes the cloud's vapour
+  and takes its latent heat from the cloud's buoyancy. A cloud's drops
+  are of every age: their count falls as the oldest are gone, N over a
+  fresh drop's life (a population closure, L). Where a fresh drop lasts
+  less than four of `GroundCloud`'s 50 ms steps, as at 650-1,500 K, the
+  spray takes sub-steps of a quarter of its life with the feed spread
+  across them, within 10 % of a step a hundred times finer
+  (`testSprayStepMatchesAFineStep`); one step thinned too far there,
+  leaving 1.4-33 times too much at 650-1,050 K and none above 1,100 K.
 - Their extinction is geometric, 30 m²/kg at 100 µm; albedo 1, a large
   drop's asymmetry, 0.87 (Hansen and Travis 1974).
 - They fall at 0.27 m/s, far slower than the clouds rise: no fallout (L).
 
 The check: CR-61357's own reckoning, that at 300 K and 50 % humidity a
 100 µm drop "will evaporate before it falls 3.048 meters". The model's falls
-1.92 m in 14.6 s.
+1.95 m in 14.8 s.
 
 What it shows (`testTheVeil`): in clouds tens of kelvin above the air,
 100 µm drops are gone in two or three seconds. The near-pad clouds hold
 liquid water from the start, as a veil that is faint in the trench's clouds
 and deeper in the deck's:
 - the trench's north cloud is born dense where the exhaust first meets
-  the deluge's water: a chord through it is about 5 deep in spray at
-  T−2.5 s, while it is 11 m across, and 0.6 half a second later, as it
-  grows and its gas, above water's critical point, evaporates the drops in
-  a tenth of a second or so; from T+0 to T+22.5 s it is 0.11-0.18 deep;
-- the deck's cloud, small while the deck's 50,000 gpm feed it, is 2.3 deep
-  at T+7 s, 2.0 at T+10 s, 1.5 at T+15 s and 0.8 at T+20 s, and holds a
+  the deluge's water: a chord through it is about 6 deep in spray at
+  T−2.5 s, while it is 11 m across and at 415-520 K, where the drops last
+  half a second or more. As it grows and its gas passes 650 K, where they
+  last 60-280 ms, it thins: 1.0 at T−2 s, 0.33 at T−1.5 s, 0.19 at T+0.
+  From T+0 to T+22.5 s it is 0.13-0.19 deep;
+- the deck's cloud, small while the deck's 50,000 gpm feed it, is 2.8 deep
+  at T+7 s, 2.3 at T+10 s, 1.7 at T+15 s and 0.9 at T+20 s, and holds a
   veil from T+6 to T+21 s.
 
 The depth goes as the atomised share times the diameter, so an opaque veil
@@ -413,7 +425,9 @@ water atomised, or the steam left unmixed with the exhaust's heat (not
 modelled). Before #115's review these were about 0.1 and at most 0.6: the
 deck's spray sat in its wall jet, which drew it thinly, or in P2's stretch,
 which nothing draws, the linearised rate made the drops last longer, and
-above water's critical point a false root evaporated them at once.
+above water's critical point a false root evaporated them at once. The
+film's properties and Stefan's flow, then the spray's sub-steps, made
+them deeper again.
 
 **Humidity** (`LaunchHumidity`, decisions 6 and 11).
 - At the surface, TM X-64796's observation for AS-506 (Table 1, seq. 145):

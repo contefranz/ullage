@@ -499,36 +499,28 @@ public struct GroundCloud: Equatable {
             l.water += f.water * h
             l.smoke += f.smoke * h
             l.soot += f.soot * h
-            l.spray += f.spray * h
-            l.drops += f.drops * h
-            // Its spray evaporates (or grows) at the cloud's mean state: its
-            // heat over its volume above the air, its vapour (the boiled
-            // water, the exhaust's own, its air's) against saturation there.
-            // What evaporates is its water's; the heat it takes, its
-            // buoyancy's. Its drops, fed fresh, are of every age: their
-            // count falls as the oldest are gone, N over a fresh drop's
-            // life (a population closure, L: fed steadily it holds 0.3 of
-            // the feed over a life, against an exact 0.4, at two thirds of
-            // the fresh diameter), and the rest evaporate at their mean
-            // diameter's rate.
-            if l.spray > 0, l.drops > 0, l.volume > 0 {
+            // Its spray is fed, and evaporates (or grows) at the cloud's mean
+            // state: its heat over its volume above the air, its vapour (the
+            // boiled water, the exhaust's own, its air's) against saturation
+            // there (`SprayDrops.advance`, the drops of every age, in
+            // sub-steps where they last less than the step). What
+            // evaporates is its water's; the heat it takes, its buoyancy's.
+            if l.volume > 0, l.spray > 0 || f.spray > 0 {
                 let a = Self.air(profile, at: l.centre.z, deckHeight: deckHeight, wind: wind)
                 let t = a.temperature + l.heat(density: a.rho, ambient: a.temperature)
                     / (a.rho * GroundCloud.airHeat * l.volume)
                 let vapour = (l.water + LaunchCloudOptics.exhaustWater * l.exhaust + l.vapour) / l.volume
                 let s = vapour * SprayDrops.vapourConstant * t / MoistAir.saturationPressure(t)
-                let fresh = SprayDrops.diameter
-                let shrink = -SprayDrops.squaredDiameterRate(diameter: fresh, temperature: t, pressure: a.pressure,
-                                                             saturation: s)
-                if shrink > 0 { l.drops *= max(0, 1 - h * shrink / (fresh * fresh)) }
-                let d = SprayDrops.evolve(diameter: l.sprayDiameter, temperature: t, pressure: a.pressure, saturation: s,
-                                          time: h)
-                let after = d > 0 ? l.drops * SprayDrops.mass(diameter: d) : 0
-                let gone = l.spray - after
-                l.spray = after
-                if d <= 0 { l.drops = 0 }
+                let before = l.spray + f.spray * h
+                (l.spray, l.drops) = SprayDrops.advance(mass: l.spray, count: l.drops, feedMass: f.spray,
+                                                        feedCount: f.drops, temperature: t, pressure: a.pressure,
+                                                        saturation: s, time: h)
+                let gone = before - l.spray
                 l.water += gone
                 l.buoyancy -= 9.80665 * MoistAir.latentHeat(t) * gone / (a.rho * GroundCloud.airHeat * a.temperature)
+            } else {
+                l.spray += f.spray * h
+                l.drops += f.drops * h
             }
             // The air it takes in, and its vapour: round it at its height, and
             // at the ground where the jet entrains it.
