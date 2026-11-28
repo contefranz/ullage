@@ -586,20 +586,22 @@ public final class LaunchEffects: EffectProducer {
     }
 
     /// The deck's wall jet at `s` from `r0` m off the pad's axis, in air of
-    /// `rho` and `ambient` K: its speed there, its eddies a second (as many
-    /// as fill `jetFill` of its volume flux), and their temperature, hot
-    /// with the heat its cloud gets: the deck share's once the deck's water
-    /// has boiled (`GroundCloud.fluxes`), in the volume it carries.
+    /// `rho` and `ambient` K: its layer's speed there and the volume it
+    /// carries (GroundCloud's deck lobe's, `GroundCloud.jetSpeed` and
+    /// `jetFeed`), its eddies a second (as many as fill `jetFill` of that
+    /// volume flux), and their temperature, hot with the heat its cloud
+    /// gets: the deck share's once the deck's water has boiled
+    /// (`GroundCloud.fluxes`), in the volume it carries.
     static func deckJet(_ s: GroundCloud.Sources, from r0: Double, density rho: Double, ambient: Double)
         -> (speed: Double, rate: Double, temperature: Double) {
         guard s.deck > 0, s.exhaust > 0, r0 > 0 else { return (0, 0, ambient) }
-        let m = (s.thrust * s.deck / rho).squareRoot()
-        let volume = GroundCloud.jetVolume * m * r0
+        let f = GroundCloud.fluxes(s, lobe: .deck, density: rho, ambient: ambient)
+        let volume = GroundCloud.jetFeed(.deck, momentum: f.momentum, at: r0, exitHeight: s.exitHeight)
+        guard volume > 0 else { return (0, 0, ambient) }
         let e = jetEddy * GroundCloud.jetSpread * r0
-        let heat = GroundCloud.fluxes(s, lobe: .deck, density: rho, ambient: ambient).heat
-        let excess = heat / (rho * GroundCloud.airHeat * volume)
-        return (GroundCloud.jetVelocity * m / r0, jetFill * volume / (4 / 3 * .pi * e * e * e),
-                min(ambient + excess, 2_000))
+        let excess = f.heat / (rho * GroundCloud.airHeat * volume)
+        return (GroundCloud.jetSpeed(.deck, momentum: f.momentum, at: r0, exitHeight: s.exitHeight),
+                jetFill * volume / (4 / 3 * .pi * e * e * e), min(ambient + excess, 2_000))
     }
 
     // MARK: The ground cloud
@@ -635,7 +637,8 @@ public final class LaunchEffects: EffectProducer {
         func fill(_ lobe: GroundCloud.Lobe) -> (eddies: Double, stem: Double, growth: Double, feed: Double) {
             guard lobe.volume > 0 else { return (0, 0, 0, 0) }
             let radius = lobe.radius
-            let feed = lobe.jet.momentum > 0 ? GroundCloud.jetVolume * lobe.jet.momentum.squareRoot() * lobe.front : 0
+            let feed = GroundCloud.jetFeed(lobe.kind, momentum: lobe.jet.momentum, at: lobe.front,
+                                           exitHeight: lobe.feed.exitHeight)
             let growth = GroundCloud.thermalEntrainment * abs(lobe.rise) + feed / (4 * .pi * radius * radius)
             // The water and soot it carries, as an optical depth through it.
             let column = 1.5 * LaunchMaterials.cloudExtinction(exhaust: lobe.exhaust, water: lobe.water)

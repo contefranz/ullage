@@ -298,6 +298,50 @@ final class GroundCloudFieldTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(least.soot, GroundCloudField.headShare - 1e-9)
     }
 
+    // A trench jet is drawn at its steady density, (1 + λ²) x / (7 √M) per
+    // kg/s, out to where its head begins: near the exits, where the flow has
+    // been steady for seconds, its exhaust per metre is the steady jet's to
+    // 1e-9. While its head binds, the jet holds half its lobe's exhaust and
+    // ends short of its front: no nearer than steady full flow puts it (0.64
+    // of the front far from the exits, about 0.7 with the exits' 68.6 m and
+    // the taper), further as the climb cuts the trench's flow.
+    func testTrenchJetsAreSteadyBehindTheirHeads() {
+        var c = GroundCloud(origin: Self.start)
+        var t = -2.0
+        var ends: [Double] = []
+        var checked = 0
+        while t <= 8 {
+            c.advance(to: Self.zero + t, sources: { Self.sources(at: $0, zero: Self.zero) }, air: Self.air,
+                      deckHeight: Self.deck, siteFromEastNorth: { e, n in Vec3(n, -e, 0) })
+            let f = Self.field(c, at: t)
+            for side in [1.0, -1.0] {
+                let lobe = c.lobes.first { $0.kind == .trench(side) }!
+                guard let jet = f.primitives.first(where: { $0.shape == .roundJet && $0.lobe == .trench(side) })
+                else { continue }
+                let lambda = GroundCloudField.concentrationSpread
+                let k = (1 + lambda * lambda) / (GroundCloud.jetVelocity * lobe.feed.momentum.squareRoot())
+                let x = jet.start + 0.1 * (jet.end - jet.start)
+                let drawn = jet.exhaust * jet.norm * jet.along(x), steady = lobe.feed.exhaust * k * x
+                XCTAssertEqual(drawn, steady, accuracy: 1e-9 * steady, "T+\(t) s")
+                XCTAssertLessThanOrEqual(jet.end, lobe.front)
+                if jet.end < lobe.front {
+                    ends.append(jet.end / lobe.front)
+                    let all = f.primitives.filter { $0.lobe == .trench(side) }.reduce(0) { $0 + $1.exhaust }
+                    XCTAssertEqual(jet.exhaust, (1 - GroundCloudField.headShare) * all, accuracy: 1e-6 * all,
+                                   "T+\(t) s: the head binds")
+                }
+                checked += 1
+            }
+            t += 0.25
+        }
+        XCTAssertGreaterThan(checked, 60)
+        let least = ends.min() ?? 1, most = ends.max() ?? 1
+        print(String(format: "the trench jets' heads bind %d times; their ends at %.2f-%.2f of their fronts",
+                     ends.count, least, most))
+        XCTAssertGreaterThan(ends.count, 20)
+        XCTAssertGreaterThan(least, 0.64)
+    }
+
     // The start smoke is taken into the trench's clouds smoothly as their
     // jets run (`sweptBy`): across the first ignition no primitive's soot
     // changes by more than a twentieth of the start smoke's from one grid

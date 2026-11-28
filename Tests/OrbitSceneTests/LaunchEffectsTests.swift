@@ -151,7 +151,7 @@ final class LaunchEffectsTests: XCTestCase {
     /// Down the opening while the vehicle stands on the pad; onto the deck
     /// as the jets outgrow it (P2's per-jet geometry); all of it reaching
     /// the pad until the climb nears the jets' fountain penetration (Turner
-    /// 1966: about 760 m at the rated flow), none from its initial height.
+    /// 1966: about 400 m at the rated flow), none from its initial height.
     func testPadExhaustShares() {
         let pad = PadExhaust.shares(exitHeight: PadExhaust.exitHeightOnPad)
         XCTAssertEqual(pad.trench, 1, accuracy: 1e-12)

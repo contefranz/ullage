@@ -25,11 +25,17 @@ import OrbitCore
 ///   about 400 m. P2's wall jet takes the same reach
 ///   (`PlumeImpingement.meeting`); what does not reach the pad is the
 ///   trail's (LR5).
+/// - **The jets' fall**: their buoyancy slows them on the way down, so what
+///   meets the pad keeps `momentumReaching` of their momentum, half at z_m.
 /// - **One model** for a centred, vertical cluster: P4's sources put the
 ///   cluster on the pad's axis with its jets straight down (a rebuilt
 ///   history rises straight up), while P2's members see the tower-clearance
-///   yaw's drift of up to about 7 m by T+8 s. The split differs by that
-///   while the yaw lasts (T+1 to T+8.75 s).
+///   yaw (1.25° from T1+1 to T1+8.75 s, back to 0 by T1+10 s). During it
+///   the jets tilt toward the tower as the vehicle drifts away, so their
+///   hit points move only about 3 m by T1+8 s; after it nothing nulls the
+///   drift's 2.1 m/s, and they are 10-13 m off by T1+11-12 s. So P2's deck
+///   share is up to about 15 % above P4's from T1+7.5 to T1+11 s, the two
+///   converging by about T1+12 s as the jets outgrow the opening.
 ///
 /// Site frame throughout (`LC39A`): x north towards the tower, y west, z up
 /// from the ML deck, m.
@@ -157,6 +163,22 @@ public enum PadExhaust {
         let zm = penetration(flowFraction: f)
         return 1 - PlumeMember.smoothstep(zm, initialPenetration * zm, h)
     }
+
+    /// The share of the jets' momentum flux left where they meet the pad
+    /// from exits `h` m above the deck, at flow fraction `f`: a forced
+    /// fountain's jet, its buoyancy against it, dM/dz = −F Q / M with
+    /// Fischer's volume flux Q = 0.25 √M z (`GroundCloud.jetVolume`), so
+    /// M(h)/M0 = (1 − (h/z0)²)^⅔ and none from z0 = √(16/3) M^¾ F^−½
+    /// (`momentumConstant`, 2.31: 499 m at the rated flow), the cluster's
+    /// fluxes as in `penetration`. Half is left at z_m.
+    public static func momentumReaching(height h: Double, flowFraction f: Double = 1) -> Double {
+        guard h > 0 else { return 1 }
+        let z0 = penetration(flowFraction: f, constant: momentumConstant)
+        guard z0 > 0 else { return 0 }
+        let x = h / z0
+        return x >= 1 ? 0 : pow(1 - x * x, 2.0 / 3)
+    }
+    public static var momentumConstant: Double { (4 / (3 * GroundCloud.jetVolume)).squareRoot() }
 
     /// The shares with the exit plane `exitHeight` m above the deck (site
     /// z; below it on the pad), the exits in `pattern`, at flow fraction

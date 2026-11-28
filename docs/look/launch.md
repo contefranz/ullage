@@ -85,8 +85,8 @@ once none does, until first motion is found.
   nozzle before the chamber lights. It falls into the trench and leaves it
   hot, half up through the ML's opening around the vehicle (a chimney:
   √(g h ΔT/T)), half out of the trench's exits (the split L). Its soot,
-  2 % of the gas (L), at 7.5 m²/g makes it optically thick (about 140
-  across a 3 m eddy). Dark kerosene smoke rising round the base from T−6.4
+  2 % of the gas (L), at the medium's 10 m²/g makes it optically thick
+  (about 190 across a 3 m eddy), at the medium's soot albedo, 0.25. Dark kerosene smoke rising round the base from T−6.4
   s.
 - **Ignition flash** (`LaunchEffects.ignitionFlashes`): at each engine's
   ignition the TEA-TEB igniter burns with the LOX, its boron green (BO₂'s
@@ -178,10 +178,11 @@ and the buoyant cloud each feeds:
 | jets | round momentum jets from the deflector: u = 7.0 √(M/ρ)/x, b = 0.107 x, Q = 0.25 √(M/ρ) x; at the exits (68.6 m) about 270 m/s and 7.3 m in half-width, the trench's own size | Fischer et al. 1979, Table 9.1 | H (the law) |
 | jet front | half the centreline speed (a starting jet) | Turner 1962 | M |
 | runout | 3 jet lengths l_M = (M/ρ)^¾ / F^½ (about 280 m beyond the exits) before buoyancy lifts the jet | a wall jet's lift-off | L |
-| deck | the plume striking the deck turned radial with all its momentum | a jet on a plate, inviscid | M |
+| deck | the plume striking the deck turned radial with all the momentum it brings | a jet on a plate, inviscid | M |
+| the jets' fall (look round 2) | their buoyancy slows them on the way down, a forced fountain's jet: dM/dz = −F Q/M with Fischer's Q = 0.25 √M z, so M(h)/M0 = (1 − (h/z0)²)^⅔, z0 = √(16/3) M^¾ F^−½, about 500 m at the rated flow; 0.89 left at 200 m, half at z_m. The deck lobe and the trench's take what is left (the trench's few metres further down ignored, under 0.5 %) | Fischer et al. 1979; the fountain's fluxes as in the reach | M |
 | the split (look round 2) | P2's per-jet geometry, one model with P2's wall jet: each F-1 jet's cross-section where its axis meets the deck, P1's R(h), against the ML opening's square; the rest goes down the opening. At T+8 s (65 m of climb) a third meets the deck | `PlumeImpingement`, P1 | M |
 | the reach (look round 2) | the jets' penetration as a fountain: z_m = 1.85 M^¾ F^−½ with the physical fluxes (Turner's constant; 2.46 r0 Fr0 with the fluxes per π), M = thrust/ρ, F the jets' own buoyancy flux, GroundCloud's (3.2 × 10⁶ m⁴/s³); all of the exhaust reaches the pad below z_m, none from the fountain's initial height 1.5 z_m, smoothly between. About 400 m at the rated flow, gone by 600 m (Seban et al.'s 2.35 r0 Fr0 for heated air jets aimed down: 381 m). In standard sea-level air, as P2's members see it. It replaces P4's fade of half at 45 m of climb (L) | Turner 1966, J. Fluid Mech. 26, 779, as Cooper and Hunt 2004 and Huang, Burridge and van Reeuwijk 2023 state its fluxes; Seban, Behnia and Abreu 1978 | M (the convention from those) |
-| one model's limit | P4's sources put the cluster on the pad's axis with its jets straight down (a rebuilt history rises straight up); P2's members see the tower-clearance yaw's drift, up to about 7 m by T+8 s, so the split differs while it lasts (T+1 to T+8.75 s) | — | — |
+| one model's limit | P4's sources put the cluster on the pad's axis with its jets straight down (a rebuilt history rises straight up); P2's members see the tower-clearance yaw (1.25° from T1+1 to T1+8.75 s, back to 0 by T1+10 s). During it the jets tilt toward the tower while the vehicle drifts away, so their hit points move only about 3 m by T1+8 s; after it nothing nulls the drift's 2.1 m/s, and they are 10-13 m off by T1+11-12 s. So P2's deck share is up to about 15 % above P4's from T1+7.5 to T1+11 s, the two converging by about T1+12 s as the jets outgrow the opening | the fix-check's replica of AS-506's yaw program | — |
 | clouds | Morton-Taylor-Turner thermals, α 0.25, fed at their jets' ends with the jets' volume and buoyancy, on the launch day's sounding (its stability N² and winds) | MTT 1956 | M |
 
 Plausibility, not a fit (`GroundCloudTests`):
@@ -200,7 +201,7 @@ et al.'s handbook) Fig. E-9.
 Apollo 16's cloud stabilised with its centre line at about 2.2 km by
 T+2.5 min, some 800 m deep, under a subsidence inversion at about 2 km (TM
 X-2910). The model's clouds are about as deep, 900 m. Their volume-weighted
-centre at T+2.5 min, though, is 1.5 km, 31 % lower, still rising at
+centre at T+2.5 min, though, is 1.5 km, 30 % lower, still rising at
 5.5 m/s and slowing; AS-506's sounding has no such inversion. That is
 another vehicle (AS-511) and another day (16 April 1972), and the model's
 clouds rise too little. By T+240 s the clouds hold 299 t of exhaust: 155 t
@@ -221,14 +222,16 @@ density; a hot, light one faster, as a light jet's near field is).
   volume it carries (the trench's and the deck's alike: the heat their
   clouds get, once their water has boiled); as many as fill 30 % of that
   volume (L, the look's density). Their optical depth is the exhaust's soot
-  and water across an eddy at full thrust, about 130.
+  and water across an eddy at full thrust, about 150. The deck's take their
+  speed and volume from GroundCloud's deck lobe, its layer's
+  (`GroundCloud.jetSpeed`, `jetFeed`).
 - The clouds' eddies (`p4 ground cloud`) are born inside the thermals,
   a fifth of their radius, with the cloud's rise and the wind and its
   growth, living 20-32 s; as many as keep 3 × its volume covered (L) while
   the water and soot it carries (the exhaust's 0.34 kg of water a kilogram,
   the boiled deluge, 0.5 % soot: L) hide what is behind, fewer after. A
   stem of eddies rises from each jet's end into its cloud while it is fed.
-  Their albedo is their water's and soot's, 0.72.
+  Their albedo is their water's and soot's, 0.69.
 - The clouds' eddies are born moving with their lobe: placed back along its
   motion by their ages (`sourceVelocity`), nothing added on.
 - A rebuilt history (a snapshot, a reset) integrates the clouds from the
@@ -303,11 +306,19 @@ front.
   out to the front would hold about 1.2 times what has flowed in, so the
   trench's cloud, the starting jet's head, keeps at least half of each
   thing its lobe holds (L, `headShare`), and the jet and stem take at most
-  the rest.
+  the rest. That is the head's length: the jet is drawn at its steady
+  density out to where the exhaust the cloud can give runs out, and the
+  head holds the rest. At steady full flow that is 0.64 of the way to its
+  front far from the exits, about 0.7 with the exits' 68.6 m and its taper
+  (0.69-0.99 from T−2 to T+8 s, further as the climb cuts the trench's
+  flow). Its stem, from there, takes what the cloud has left to give, at
+  most its steady content: none while the head binds.
 
-The share is taken for each thing apart, so that none is driven to nothing
-in the cloud, and the same for a jet and its stem, so the flow is
-continuous from one to the other.
+The share is taken for each thing apart, none richer in the jet and stem
+than the exhaust. With the trench's head share no thing is driven to
+nothing in its cloud; the deck's head share is 0, so a thing that bound
+there would empty the deck's cloud of it (in the runs so far its wall jet
+never binds).
 
 The deck's wall jet, as far as P2 draws it, is P2's (`inPlume`). So the
 field's totals are the clouds' to rounding, and integrated over space they

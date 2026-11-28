@@ -253,15 +253,18 @@ public struct LaunchHumidity: Equatable {
 ///   cloud while the jet feeds it, faded in as the cloud lifts and as the
 ///   jet's buoyancy rises (Morton, Taylor and Turner 1956, top-hat α 0.117
 ///   as List 1982 compiles it: M);
-/// - the start smoke's three small thermals until the trench's jets run,
-///   then all of it inside the trench's clouds (the exits' through them,
-///   the chimney's taken in down the opening, half to each).
+/// - the start smoke's three small thermals, swept into the trench's clouds
+///   smoothly as the trench's jets run, over their first two seconds of
+///   full flow (`sweptBy`; the exits' through them, the chimney's taken in
+///   down the opening, half to each).
 ///
 /// What each carries is GroundCloud's: a lobe's exhaust, water, start
 /// smoke, soot and heat are shared between its jet and stem (what flows in
-/// them at their steady flow, at most what the lobe has) and its cloud (the
-/// rest), so the field's totals are the cloud's (`GroundCloudFieldTests`:
-/// within 1 %). The deck's wall jet as far as P2 draws it is P2's
+/// them at their steady flow) and its cloud (the rest), so the field's
+/// totals are the cloud's (`GroundCloudFieldTests`: within 1 %). A trench's
+/// jet and stem take at most half of what its lobe holds, each thing apart
+/// (`headShare`: the jet steady out to the head); the deck's wall jet at
+/// most all of it. The deck's wall jet as far as P2 draws it is P2's
 /// (`inPlume`); past that it carries P2's own flux on, within 1 %.
 ///
 /// The condensate is not carried: at each point the mixture of what the
@@ -299,9 +302,13 @@ public struct GroundCloudField: Equatable {
     /// its lobe holds (L, the coordinator's call on #106): the trench's front
     /// runs at half its jet's centreline speed (Turner 1962), while the jet
     /// carries its concentration at u_c/(1 + λ²), 0.41 u_c, so the steady
-    /// jet out to its front would hold more than has flowed in. The deck's
-    /// front runs at half its layer's speed, slower than its fluid, so its
-    /// wall jet takes no such share.
+    /// jet out to its front would hold more than has flowed in. It sets the
+    /// head's length: the jet is steady out to x_s, its content (x_s² − x0²)
+    /// against the front's (x_f² − x0²) about 0.41 (half of 1/1.2) at steady
+    /// flow, so x_s about 0.64 x_f far from the exits, before the taper
+    /// (about 0.7 with them). The deck's front runs at half its
+    /// layer's speed, slower than its fluid, so its wall jet takes no such
+    /// share.
     public static let headShare = 0.5
     /// A stem fades in as its cloud lifts off the ground (over this share of
     /// its radius) and as its jet's buoyancy flux rises past this share of
@@ -403,6 +410,17 @@ public struct GroundCloudField: Equatable {
             guard shape != .thermal else { return 1 }
             guard end > start else { return 0 }
             return GroundCloudField.gauss(start, end, along)
+        }
+
+        /// The end, at most the present one, at which `alongIntegral` is
+        /// `a` (at most), the taper moving with it: by bisection, 48 halvings.
+        public func end(holding a: Double) -> Double {
+            var p = self, lo = start, hi = end
+            for _ in 0..<48 {
+                p.end = 0.5 * (lo + hi)
+                if p.alongIntegral() <= a { lo = p.end } else { hi = p.end }
+            }
+            return lo
         }
 
         /// The shape's density at `p` (1/m³), its integral over the half-
@@ -822,8 +840,14 @@ public struct GroundCloudField: Equatable {
     ///   (Turner 1962), faster than the jet carries its concentration
     ///   (u_c/(1 + λ²)), so out to the front the steady jet would hold about
     ///   1.2 times what has flowed in. Its cloud, the starting jet's head,
-    ///   keeps `headShare` of each thing; the jet and stem take at most the
-    ///   rest, each thing apart.
+    ///   keeps `headShare` of what its lobe holds: the jet is drawn at its
+    ///   steady density out to where the exhaust the cloud can give runs
+    ///   out, and the head holds the rest: at steady full flow 0.64 of the
+    ///   way to its front far from the exits, about 0.7 with the exits'
+    ///   68.6 m and its taper, further as the climb cuts the trench's flow.
+    ///   Its stem, from there, takes what is left to give, at most its
+    ///   steady content (none while the head binds). Each thing is capped
+    ///   apart, none richer than the exhaust in the jet and stem.
     mutating func build(_ l: GroundCloud.Lobe, dt: Double, ground: (rho: Double, temperature: Double, pressure: Double,
                                                                    humidity: Double),
                         handover: WallJetHandover?) {
@@ -842,8 +866,7 @@ public struct GroundCloudField: Equatable {
 
         // What the lobe can give its jet and stem of `time` s of the feed's
         // flow, of each thing it carries: all of it, or what leaves the
-        // cloud `head` of what it holds (each thing apart, so that none is
-        // driven to nothing in the cloud).
+        // cloud `head` of what it holds (each thing apart).
         struct Take { var exhaust = 1.0, water = 1.0, smoke = 1.0, soot = 1.0, heat = 1.0 }
         func take(time: Double, head: Double) -> Take {
             func s(_ rate: Double, _ held: Double) -> Double {
@@ -851,6 +874,21 @@ public struct GroundCloudField: Equatable {
             }
             return Take(exhaust: s(f.exhaust, cloud.exhaust), water: s(f.water, cloud.water),
                         smoke: s(f.smoke, cloud.smoke), soot: s(f.soot, cloud.soot), heat: s(f.heat, max(cloud.heat, 0)))
+        }
+        // The seconds of the feed's flow the cloud can give of each thing,
+        // keeping `head` of what it holds.
+        func allowance(head: Double) -> Take {
+            func s(_ rate: Double, _ held: Double) -> Double { rate > 0 ? max(0, (1 - head) * held / rate) : .infinity }
+            return Take(exhaust: s(f.exhaust, cloud.exhaust), water: s(f.water, cloud.water),
+                        smoke: s(f.smoke, cloud.smoke), soot: s(f.soot, cloud.soot), heat: s(f.heat, max(cloud.heat, 0)))
+        }
+        // The share of `time` s of the flow each thing gives out of what is
+        // left of `can` once `used` s of it have gone, at most `lead`'s (no
+        // thing richer than the exhaust).
+        func share(_ time: Double, of can: Take, used: Take, lead: Double = 1) -> Take {
+            func s(_ c: Double, _ u: Double) -> Double { time > 0 ? min(lead, 1, max(0, c - u) / time) : 0 }
+            return Take(exhaust: s(can.exhaust, used.exhaust), water: s(can.water, used.water),
+                        smoke: s(can.smoke, used.smoke), soot: s(can.soot, used.soot), heat: s(can.heat, used.heat))
         }
         // Moves `time` s of the feed's flow, `k` of each thing, from the
         // cloud into `p`.
@@ -880,40 +918,49 @@ public struct GroundCloudField: Equatable {
             jet.flux = f.momentum
             let lambda = Self.concentrationSpread
             let k = (1 + lambda * lambda) / (GroundCloud.jetVelocity * f.momentum.squareRoot())
+            // Steady out to its end, its content `k` times the integral of
+            // `along` per kg/s: to its front if the cloud can give that much
+            // of its exhaust, else to where the exhaust it can give runs out,
+            // the rest the head's.
+            let can = allowance(head: Self.headShare)
+            if k * jet.alongIntegral() > can.exhaust { jet.end = jet.end(holding: can.exhaust / k) }
             let integral = jet.alongIntegral()
+            guard integral > 0 else { break }
             jet.norm = 1 / integral
             let jetTime = k * integral
+            let given = share(jetTime, of: can, used: Take(exhaust: 0, water: 0, smoke: 0, soot: 0, heat: 0))
+            carry(&jet, time: jetTime, given)
+            primitives.append(jet)
             // The stem, from the jet's end up into its cloud: its mass per
             // unit length the flow over its rise there, faded in as the cloud
             // lifts off and as the jet's buoyancy flux rises (so that neither
-            // switches it on with its whole steady content).
-            let base = Vec3(side * l.front, 0, Self.jetHeight)
+            // switches it on with its whole steady content); out of what the
+            // cloud has left to give, at most the exhaust's share of it.
+            let base = Vec3(side * jet.end, 0, Self.jetHeight)
             let top = cloud.origin - Vec3(0, 0, 0.5 * cloud.radius)
             let lift = PlumeMember.smoothstep(0, Self.stemLiftOff, (l.centre.z - l.radius) / max(l.radius, 1e-6))
             let buoyant = PlumeMember.smoothstep(0, Self.stemBuoyancy, f.buoyancy / Self.fullBuoyancy)
-            var stem: Primitive?
-            var stemTime = 0.0
             if lift * buoyant > 0, (top - base).length > 1 {
                 var p = Primitive(shape: .stem, lobe: l.kind, origin: base, axis: (top - base).normalized)
                 p.end = (top - base).length
-                p.radius = jet.jetRadius(l.front)
+                p.radius = jet.jetRadius(jet.end)
                 p.growth = Self.stemSpread
                 p.ground = Self.grade
                 p.airHumidity = ground.humidity
                 p.flux = f.buoyancy
                 p.norm = 1 / p.alongIntegral()
                 let v = p.virtualOrigin
-                stemTime = lift * buoyant * Self.gauss(0, p.end) { s in
+                let stemTime = lift * buoyant * Self.gauss(0, p.end) { s in
                     p.along(s) / pow(s + v, 1.0 / 3) / Self.plumeSpeed(buoyancy: f.buoyancy, height: s + v)
                 }
-                stem = p
-            }
-            let given = take(time: jetTime + stemTime, head: Self.headShare)
-            carry(&jet, time: jetTime, given)
-            primitives.append(jet)
-            if var p = stem {
-                carry(&p, time: stemTime, given)
-                primitives.append(p)
+                let used = Take(exhaust: jetTime * given.exhaust, water: jetTime * given.water,
+                                smoke: jetTime * given.smoke, soot: jetTime * given.soot, heat: jetTime * given.heat)
+                let lead = share(stemTime, of: can, used: used).exhaust
+                let stemGiven = share(stemTime, of: can, used: used, lead: lead)
+                if stemTime > 0, lead > 1e-9 {
+                    carry(&p, time: stemTime, stemGiven)
+                    primitives.append(p)
+                }
             }
         case .deck where f.momentum > 0 && f.exhaust > 0 && l.front > l.start:
             // The wall jet: P2's as far as it draws it, then the field's.

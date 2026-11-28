@@ -61,12 +61,12 @@ public enum LaunchMaterials {
     /// carries (the soot's and water's extinction, `cloudExtinction`):
     /// - a trench jet's, out of the exit at full thrust: half the exhaust
     ///   in the jet's 0.25 √(M/ρ) x of volume a second, across an eddy's
-    ///   diameter: about 130;
+    ///   diameter: about 150;
     /// - a cloud eddy's: the water and soot in a cloud of the model's at
     ///   T+15 s through a fifth of its radius, about 30: optically thick, as
     ///   steam clouds are (fewer eddies as the cloud thins, `LaunchEffects`);
     /// - the start smoke's: the gas generator's fuel-rich gas at 887 K, its
-    ///   soot 2 % of it (L), across 3 m: about 140.
+    ///   soot 2 % of it (L), across 3 m: about 190.
     /// Each falls as (r0 / r)² as the eddy grows (P3).
     public static var jetOpticalDepth: Double {
         let s = GroundCloud.Sources(exhaust: LiftoffRise.flow, thrust: LiftoffRise.thrust, trench: 1, deck: 0,
@@ -108,10 +108,12 @@ public enum LaunchMaterials {
     }
 
     /// The F-1's start: its gas generator's fuel-rich turbine exhaust,
-    /// kerosene soot (albedo 0.15) at 887 K, before the chamber lights.
+    /// kerosene soot at 887 K, before the chamber lights: the medium's soot
+    /// albedo (P2's 0.25, `LaunchCloudOptics.sootAlbedo`), warm-tinted.
     public static var startSmoke: ParticleMaterial {
         var m = ParticleMaterial(name: "p4 start smoke", renderClass: .smoke)
-        m.albedo = ParticleColor(0.16, 0.15, 0.14)
+        let a = LaunchCloudOptics.sootAlbedo
+        m.albedo = ParticleColor(a * 1.07, a, a * 0.93)
         m.opticalDepth = startSmokeOpticalDepth
         m.phaseG = 0.4
         m.fadeIn = 0.05
