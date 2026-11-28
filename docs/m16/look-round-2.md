@@ -94,22 +94,18 @@ On the pad the round adds:
   - unmarched checkerboard texels clamped to the YCoCg variance box of their four marched neighbours;
   - then 32 clear-air steps.
 
-  **Deviation (approved 2026-11-28): PR1 keeps 48 clear-air steps.**
-  Measured on the branch, C2's pass alone at 3024 × 1964, 32 against 48:
-  - the pad (steady): no difference (3.3-3.45 ms either way);
-  - the ascent (steady): 32 saves about 0.2 ms;
-  - fresh frames (10× warp and more, resets): 32 saves about 1.6 ms.
-
-  The ascent's −1.0 to −1.5 ms comes from flown frames reprojecting (the
-  pass from about 4.2 ms fresh to 2.7-3.1 ms steady), at 32 or 48. At 32,
-  small cumulus about 25 km from the pad came out too faint: the near
-  field's clear-air step there is about 1.6 km (1.0 km at 48), so jittered
-  rays stepped over 1-2 km clouds and the average fell below a 1,024-step
-  render (33 %). At 48 they were still 20 % too faint (main's bias too), so a
-  step through a layer's clear air is now at most 512 m, half the shape's
-  finest Worley cell: 7 % at 32 or 48 steps alike
-  (`CloudTemporalRenderTests.testDistantCumulusHoldsAtTheStep`). Fresh
-  frames keep the 1.6 ms; the cap's cost is in PR1's table.
+  **Deviation (approved 2026-11-28): a layer's step is capped; the plan's
+  32 clear-air steps stand.** At 32 steps, small cumulus about 25 km from the
+  pad came out too faint: the near field's clear-air step there is about
+  1.6 km, so jittered rays stepped over 1-2 km clouds; against a 1,024-step
+  render they were 33 % too faint, and still 20 % at 48 steps (main's bias
+  too). A step through a layer's clear air is now at most 512 m, half the
+  shape's finest Worley cell (`CloudSettings.layerStep`): 7 % at 32 steps or
+  48 alike (`CloudTemporalRenderTests.testDistantCumulusHoldsAtTheStep`).
+  With the cap, 48 steps drew nothing more and cost 0.5 ms more at the pad
+  and 1.4 ms more on fresh frames (10× warp, resets), so the cap replaced
+  the need for 48 that PR1 first took. The ascent's −1.0 to −1.5 ms comes
+  from flown frames reprojecting.
 - **PR2:** a 64³ detail volume with one octave per channel. Finer octaves appear only where the pixel footprint resolves them, and each fades to its mean. An edge of perimeter dimension 1.35 (Lovejoy 1982) replaces erosion 0.35.
 - **Deferred:** the adiabatic medium (PR3); orbit cover and a shadow cascade (PR4, which touches A2's `AtmosphereUniforms`); tile bombing (PR5).
 - **Files:** `OrbitRender/{Shaders/CloudShaders,Passes/CloudPass,Clouds/CloudNoise}.swift`; `OrbitScene/Clouds/`, with new `CloudSpectrum` and `CloudTemporal`.

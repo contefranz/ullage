@@ -1268,9 +1268,11 @@ inline CloudResult cloud_cirrus(float3 of, float3 df, float3 d, float pixelAngle
 
 // ------------------------------------------------------- the march ---
 
-// How far the march's weather planes are apart along a ray, m (the map's
-// grid is 28 km): it fetches them at each end and interpolates between.
-#define CLOUD_WEATHER_SEGMENT 4000.0
+// How far the march's weather planes are apart along a ray, m: it fetches
+// them at each end and interpolates between. Under a third of the map's
+// 28 km grid, a chord departs from the bilinear field by about 1 % of its
+// variation (4 km cost a fetch more each for no visible gain).
+#define CLOUD_WEATHER_SEGMENT 8000.0
 
 // The volumetric march of the low and mid layers along body direction d
 // over [t0, t1]. Through clear air it takes the base step (uniform across
@@ -1468,8 +1470,6 @@ inline CloudResult cloud_over(CloudResult nearer, CloudResult farther) {
 // The march's depth w (a ray's first height in a layer) for a texel it left
 // to the far layer: the resolve keeps no history there.
 #define CLOUD_NOT_MARCHED -2.0
-// ... and for a texel whose history fails this frame (the resolve's test).
-#define CLOUD_HISTORY_FAILS -3.0
 inline float cloud_encodeDepth(float z) { return z < 1e29 ? log2(max(z, 1.0 / 16384.0)) : CLOUD_NO_DEPTH; }
 inline float cloud_decodeDepth(float c) { return c >= CLOUD_NO_DEPTH - 0.5 ? 1e30 : exp2(c); }
 
@@ -1554,7 +1554,8 @@ struct CloudResolveUniforms {
     float4 history;          // x: the history's radiance to this frame's pre-exposure (its own pre-exposure's ratio)
     float4 driftMid;         // added to the low layer's last-frame clip for the mid layer's clouds (their winds' drifts apart)
     float4 up;               // xyz: the camera's up, camera-relative world; w: its height (m)
-    float4 layers;           // x: the height that parts the low layer's clouds from the mid's (m), y: the Earth's radius (m)
+    float4 layers;           // x: the height that parts the low layer's clouds from the mid's (m), y: the Earth's radius (m),
+                             // z: the most the clouds moved against the camera since last frame (m), w: a texel's angle (rad)
 };
 
 // Where last frame saw what this frame sees at depth z along this texel's
@@ -1618,6 +1619,19 @@ inline float3 cloud_rgb(float3 y) { return float3(y.x + y.y - y.z, y.x + y.z, y.
 #define CLOUD_MAX_SAMPLES 15.0
 // CloudTemporal.rejectionTexels.
 #define CLOUD_REJECTION_TEXELS 1.0
+// CloudTemporal.exactTexels: under this parallax a reprojection at one
+// depth stands for one at another.
+#define CLOUD_EXACT_TEXELS 0.1
+
+// The most two contents at linear depths za and zb on one ray can part
+// between last frame and this one, history texels: the clouds' motion
+// against the camera (its own motion over the body and the wind's drift;
+// a turn moves every depth alike) times |1/za - 1/zb|, over a texel's
+// angle (CloudTemporal.parallax).
+inline float cloud_parallax(float za, float zb, constant CloudResolveUniforms &r) {
+    return r.layers.z * abs(1.0 / max(za, 1.0) - 1.0 / max(zb, 1.0)) / r.layers.w;
+}
+
 // CloudTemporal.responsePower: a read of the history multiplies its count by
 // its response to this power.
 #define CLOUD_RESPONSE_POWER 9.0
@@ -1636,7 +1650,14 @@ inline float2 cloud_historyPoint(float3 w, float z, texture2d<float, access::rea
     stored = float4(CLOUD_NO_DEPTH, CLOUD_NO_DEPTH, CLOUD_NO_DEPTH, 0.0);
     if (!on1 || any(p1 < 0.0) || any(p1 > r.target.xy)) { return p1; }
     stored = historyDepth.read(min(uint2(p1), size - 1u));
-    float2 p2 = cloud_reprojectTexel(w, cloud_decodeDepth(stored.y), r, on2);
+    // Where the two depths cannot part by a tenth of a texel (a still view,
+    // the pad's), the second reprojection is the first.
+    float zh = cloud_decodeDepth(stored.y);
+    if (cloud_parallax(z, zh, r) < CLOUD_EXACT_TEXELS) {
+        kept = true;
+        return p1;
+    }
+    float2 p2 = cloud_reprojectTexel(w, zh, r, on2);
     float2 dp = p2 - p1;
     kept = on2 && all(p2 >= 0.0) && all(p2 <= r.target.xy) && dot(dp, dp) <= CLOUD_REJECTION_TEXELS * CLOUD_REJECTION_TEXELS;
     return p2;
@@ -1697,28 +1718,24 @@ kernel void cloud_march_kernel(texture2d<float, access::write> outColor [[textur
     // slot weighs the mean by the opacity, none here.)
     float mean = m.mean < 1e29 ? m.mean : (ray.reference > 0.0 ? ray.reference : 1e30);
     float front = cloud_encodeDepth(m.front * ray.depthPerMetre), entry = cloud_encodeDepth(m.entry * ray.depthPerMetre);
-    // Reprojecting, whether this texel's history fails (cloud_historyPoint,
-    // as the resolve tests it): the texels not marched around it are
-    // clamped to the box of their four then, and read this here once. Kept,
-    // a ray that met no cloud takes the history's front and entry: an edge
-    // the history half covers keeps its depths, which the slot cuts the
-    // clouds at (without them R6's composite dropped such texels, dark dots
-    // along every edge, one marched texel in four).
-    float w4 = firstHeight;
-    if (r.checker.z > 0.5 && r.checker.w > 0.5) {
+    // Reprojecting, a ray that met no cloud takes its history's front and
+    // entry where it keeps one (cloud_historyPoint, as the resolve tests
+    // it): an edge the history half covers keeps its depths, which the slot
+    // cuts the clouds at (without them R6's composite dropped such texels,
+    // dark dots along every edge, one marched texel in four). The march
+    // writes them, so the texels around it take the same.
+    if (r.checker.z > 0.5 && r.checker.w > 0.5 && m.entry > 1e29) {
         float2 px = (float2(gid) + 0.5) * r.target.zw;
         float3 wr = (frame.viewToWorld * float4(orbit_viewRay(px, frame), 0.0)).xyz;
         bool kept;
         float4 hd;
         cloud_historyPoint(wr, mean < 1e29 ? mean * ray.depthPerMetre : 1e30, historyDepth, r, kept, hd);
-        if (!kept) {
-            w4 = CLOUD_HISTORY_FAILS;
-        } else if (m.entry > 1e29) {
+        if (kept) {
             front = hd.x;
             entry = hd.z;
         }
     }
-    outDepth.write(float4(front, cloud_encodeDepth(mean * ray.depthPerMetre), entry, w4), gid);
+    outDepth.write(float4(front, cloud_encodeDepth(mean * ray.depthPerMetre), entry, firstHeight), gid);
 }
 
 // Every texel of the march target, in one dispatch (a second over the
@@ -1798,17 +1815,12 @@ kernel void cloud_resolve(texture2d<float, access::read> fresh [[texture(10)]],
         int2 toward[4] = {int2(0), int2(step.x, 0), int2(0, step.y), step};
         uint2 at[4];
         float4 d[4];
-        // Whether one of the four loses its history this frame (the
-        // reprojection failed nearby, or the far layer took it: the march's
-        // depth w, CloudTemporal.clampsBetween).
-        bool failedNear = false;
         for (int k = 0; k < 4; k++) {
             int2 q = o + toward[k];
             if (q.x < 0 || q.x >= int(size.x)) { q.x = o.x - toward[k].x; }
             if (q.y < 0 || q.y >= int(size.y)) { q.y = o.y - toward[k].y; }
             at[k] = uint2(clamp(q, int2(0), int2(size) - 1));
             d[k] = freshDepth.read(at[k]);
-            failedNear = failedNear || d[k].w < CLOUD_NOT_MARCHED + 0.5;
         }
         // The front and entry: the nearest of the four's. (The history's,
         // min'd with them, only ever came nearer: three texels in four held
@@ -1816,7 +1828,7 @@ kernel void cloud_resolve(texture2d<float, access::read> fresh [[texture(10)]],
         // the checkerboard's rows, lines in the hand-over from orbit.)
         float2 nearest = min(min(d[0].xz, d[1].xz), min(d[2].xz, d[3].xz));
         md = float4(nearest.x, d[0].y, nearest.y, 0.0);
-        bool kept = false;
+        bool kept = false, failedNear = false;
         float4 h = float4(0.0);
         if (reprojecting) {
             float4 hd;
@@ -1826,6 +1838,15 @@ kernel void cloud_resolve(texture2d<float, access::read> fresh [[texture(10)]],
                 h = cloud_historyRead(history, linear, hp, r.target.xy, response);
                 h.rgb *= r.history.x;
                 md = float4(nearest.x, hd.y, nearest.y, max(hd.w, 0.0) * pow(response, CLOUD_RESPONSE_POWER));
+                // Whether the reprojection may fail nearby: one of the four
+                // left to the far layer, or its new depth and this texel's
+                // history parting by a texel at this frame's motion (the
+                // disocclusions the test rejects; CloudTemporal.clampsBetween).
+                float zh = cloud_decodeDepth(hd.y);
+                for (int k = 0; k < 4; k++) {
+                    failedNear = failedNear || d[k].w < CLOUD_NOT_MARCHED + 0.5
+                              || cloud_parallax(cloud_decodeDepth(d[k].y), zh, r) >= CLOUD_REJECTION_TEXELS;
+                }
             }
         }
         mc = h;

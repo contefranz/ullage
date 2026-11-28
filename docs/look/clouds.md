@@ -315,20 +315,24 @@ march and the resolve mirror:
   1.5 px gate): the texel's ray is reprojected at its depth (this frame's
   mean, a neighbour's, or the low layer's reference shell when clear) to
   where the history holds content at its own stored mean depth; that depth
-  on the texel's ray must reproject within one history texel of it. A still
+  on the texel's ray must reproject within one history texel of it. Where
+  the two depths cannot part by a tenth of a texel at this frame's motion
+  (a still view's, the pad's), the second reprojection is the first. A still
   camera keeps every texel whatever the depths (no parallax); a moving one
   rejects where the history held something nearer or farther that now lies
   elsewhere. Each layer's clouds are reprojected where their wind carried
   them (`CloudAdvection.steps`, the low and the mid layer's by the point's
   height).
 - **The texels not marched** take their history; without one, the mean of
-  the four marched around them. Where one of those four loses its history
-  this frame (the reprojection failed nearby, or the far layer took it),
-  the history is clamped to the YCoCg variance box (Salvi 2016) of the
-  four's new samples. The march tests each marched texel's history as the
-  resolve will and says so in its depth's w, so the texels around read it
-  once (testing it four times over, and a second dispatch to read the
-  four as resolved, each cost the resolve about half again):
+  the four marched around them. Where the reprojection may fail nearby, one
+  of the four left to the far layer (the march says so in its depth's w),
+  or its new depth and the texel's history parting by a texel at this
+  frame's motion (`CloudTemporal.parallax`: the clouds' motion against the
+  camera times |1/a − 1/b|; the disocclusions the test rejects), the history
+  is clamped to the YCoCg variance box (Salvi 2016) of the four's new
+  samples. (Each marched texel's own test, flagged for the four around it,
+  cost the pad a quarter of a millisecond; a second dispatch to read the
+  four as resolved, half the resolve again):
   - the box's half width is √3 σ, the most any of four samples can lie from
     their mean, so it always holds the four themselves (at γ = 1 edges
     converged to twice the error);
@@ -353,18 +357,16 @@ march and the resolve mirror:
   composite dropped such texels, dark dots along every edge, one marched
   texel in four. Its mean depth weighs the new sample's and the history's
   by their opacity, so the reprojection follows the clouds the texel holds.
-- **Steps**: 48 through clear air, as before (the plan's 32, a deviation
-  approved 2026-11-28, `docs/m16/look-round-2.md` §3): 32 saved nothing at
-  the pad, about 0.2 ms in the ascent and 1.6 ms on fresh frames (10× warp,
-  resets), and drew small cumulus 25 km from the pad too faint, jittered
-  rays stepping over them. Through a layer's clear air a step is now at
-  most `layerStep`, 512 m, half the shape volume's finest Worley cell (16
-  across its 16,384 m period): the near field's step grows with the
-  distance (2 t / steps, a kilometre 25 km off at 48), and the clouds there
-  came out 20 % too faint against 1,024 steps at 48 steps and 33 % at 32;
-  7 % with the cap at either (2 % at 256 m;
-  `CloudTemporalRenderTests.testDistantCumulusHoldsAtTheStep`). The bias
-  was main's too. Reprojection is off only at
+- **Steps**: 32 through clear air (48 before), and through a layer's clear
+  air at most `layerStep`, 512 m, half the shape volume's finest Worley
+  cell (16 across its 16,384 m period). The near field's step grows with
+  the distance (2 t / steps, 1.6 km 25 km off at 32), and the cumulus there
+  came out 33 % too faint against 1,024 steps at 32 and 20 % at 48 (main's
+  bias too); 7 % with the cap at either (2 % at 256 m;
+  `CloudTemporalRenderTests.testDistantCumulusHoldsAtTheStep`). With the
+  cap 48 steps drew nothing more and cost 0.5 ms more at the pad, 1.4 ms on
+  fresh frames (an approved deviation from the plan, which had 32 alone;
+  `docs/m16/look-round-2.md` §3). Reprojection is off only at
   10× warp and after a reset (`CloudReprojection`).
 
 ## Lighting
@@ -430,14 +432,14 @@ a = b = c = 0.5 a deck of τ 90 had a plane albedo of 0.09 against 0.18 for
 | The cirrus's noise coordinate as the camera moves 400 km; the shadow map's lattice across 20 km | whole periods; whole texels |
 | LR2, CPU: the checkerboard's rules on a field with a sharp edge, 64 frames; the edge's texels against their footprints | 0.046 (a point sample 0.217; the box at γ = 1 or of fresh samples 0.10-0.11) |
 | LR2, CPU: Catmull-Rom's five taps against its sixteen; the detail a march leaves in steady motion | within 1 %; 0.9 or more at any offset |
-| LR2, GPU: no altitude lattice: a 60 m deck from under it, the phase of each ray's first sample over the march's 5 m steps | resultant 0.04 over 10,720 rays (0.86 landed without the jitter) |
-| LR2, GPU: a settled frame (64 frames) of a look-dev cumulus field against the mean of 256 jitters, over 8 × 8 texels; over the view | radiance 1.1 %, opacity 0.5 %; −0.8 %, −0.2 % (a texel alone 3.9 % and 2.1 %, its samples' noise) |
+| LR2, GPU: no altitude lattice: a 60 m deck from under it, the phase of each ray's first sample over the march's 5 m steps | resultant 0.05 over 10,720 rays (0.86 landed without the jitter) |
+| LR2, GPU: a settled frame (64 frames) of a look-dev cumulus field against the mean of 256 jitters, over 8 × 8 texels; over the view | radiance 1.2 %, opacity 0.6 %; −0.8 %, −0.2 % (a texel alone 4.7 % and 2.8 %, its samples' noise) |
 | LR2, GPU: a flown chase (T+60 s, 30°/s): frames reprojected; texels keeping their history; edges kept against the instant's mean over 128 fresh jitters; opacity | 60 of 60; 94.7 % or more; 0.95 (0.77 before the reads took from the count); within 0.1 % |
-| LR2, GPU: the cover drawn from LEO against the climatology's; against ERA5's (Apollo 11, when its field is there) | 0.325 against 0.337; 0.397 against 0.405 |
-| LR2, GPU: the march's slab settled against the far LUT | the worst texel 3 % (a fresh frame 7 %), the means 0.6 % |
-| LR2, GPU: the pad's horizon 0.3-1.5° up, the march against C2's converged field, 1/10 and 3/10 | 0.78 against 0.79; 0.98 against 0.99 (before less: kilometre steps out there) |
+| LR2, GPU: the cover drawn from LEO against the climatology's; against ERA5's (Apollo 11, when its field is there) | 0.324 against 0.337; 0.398 against 0.405 |
+| LR2, GPU: the march's slab settled against the far LUT | the worst texel 4 % (a fresh frame at 48 steps 7 %), the means 0.7 % |
+| LR2, GPU: the pad's horizon 0.3-1.5° up, the march against C2's converged field, 1/10 and 3/10 | 0.76 against 0.79; 0.98 against 0.99 (before less: kilometre steps out there) |
 | LR2, GPU: the look-dev weather sample under the settings' weathers | the same texels (calm winds) |
-| LR2, GPU: cumulus 20-30 km from the pad, settled, against 1,024 steps | 0.93 (uncapped: 0.80 at 48 steps, 0.67 at 32) |
+| LR2, GPU: cumulus 20-30 km from the pad, settled, against 1,024 steps | 0.93 at 32 steps or 48 (uncapped: 0.67 at 32, 0.80 at 48) |
 | LR2, GPU: the variance box at the edges of an odd target (81 × 49) from orbit, the march's targets poisoned where it does not march | the same texels (125 edge texels boxed) |
 
 ## Cost

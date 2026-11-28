@@ -167,10 +167,34 @@ final class CloudTemporalTests: XCTestCase {
         XCTAssertEqual(CloudTemporal.antiRinging(ring, x: x, y: 4.5, width: 16, height: 8, texel: step)[0], 1)
     }
 
-    /// The box clamps only beside a neighbour that lost its history.
-    func testClampsWhereTheReprojectionFailedNearby() {
-        XCTAssertFalse(CloudTemporal.clampsBetween(neighbourFails: [false, false, false, false]))
-        XCTAssertTrue(CloudTemporal.clampsBetween(neighbourFails: [false, true, false, false]))
+    /// The box clamps only where the reprojection may fail nearby: beside
+    /// the far layer's texels, or where the motion parts a neighbour's depth
+    /// from the texel's history by a texel. A still view clamps nothing.
+    func testClampsWhereTheReprojectionMayFail() {
+        let texel = 0.00095, far = [false, false, false, false]
+        // Still (the wind's drift alone, 0.2 m): a cloud at 1 km against a
+        // history at infinity parts by 0.2 texel.
+        XCTAssertFalse(CloudTemporal.clampsBetween(neighbourFarLayer: far, neighbourDepths: [1_000, 3_000, 2_000, 5_000],
+                                                   historyDepth: 1e30, motion: 0.2, texelAngle: texel))
+        XCTAssertTrue(CloudTemporal.clampsBetween(neighbourFarLayer: [false, true, false, false],
+                                                  neighbourDepths: [2_000, 2_000, 2_000, 2_000], historyDepth: 2_000,
+                                                  motion: 0, texelAngle: texel))
+        // A chase (7 m a frame): a cloud at 5 km beside a history at 20 km.
+        XCTAssertTrue(CloudTemporal.clampsBetween(neighbourFarLayer: far, neighbourDepths: [20_000, 5_000, 20_000, 20_000],
+                                                  historyDepth: 20_000, motion: 7, texelAngle: texel))
+        // ... but not where the four and the history lie at one depth.
+        XCTAssertFalse(CloudTemporal.clampsBetween(neighbourFarLayer: far, neighbourDepths: [20_000, 20_500, 19_800, 20_000],
+                                                   historyDepth: 20_000, motion: 7, texelAngle: texel))
+    }
+
+    /// The parallax between two depths: motion × |1/a − 1/b| over a texel,
+    /// none between equal depths or for a still camera; a direction counts
+    /// as infinitely far.
+    func testParallax() {
+        XCTAssertEqual(CloudTemporal.parallax(1_000, 1e30, motion: 1, texelAngle: 0.001), 1, accuracy: 1e-12)
+        XCTAssertEqual(CloudTemporal.parallax(5_000, 5_000, motion: 7, texelAngle: 0.001), 0)
+        XCTAssertEqual(CloudTemporal.parallax(500, 20_000, motion: 0, texelAngle: 0.001), 0)
+        XCTAssertEqual(CloudTemporal.motion(translation: 3, driftApart: 0.5), 3.5)
     }
 
     func testKeepsHistory() {
@@ -233,8 +257,11 @@ final class CloudTemporalTests: XCTestCase {
                         let four = [(ox, oy), (ox + sx, oy), (ox, oy + sy), (ox + sx, oy + sy)].map { p in
                             fresh[min(max(p.1, c.1), h - 2 + c.1) * w + min(max(p.0, c.0), w - 2 + c.0)]!
                         }
-                        let fails = [Bool](repeating: clamped, count: 4)
-                        if CloudTemporal.clampsBetween(neighbourFails: fails) {
+                        // Clamped every frame, as beside the far layer; or
+                        // not at all, as in a still view.
+                        if CloudTemporal.clampsBetween(neighbourFarLayer: [Bool](repeating: clamped, count: 4),
+                                                       neighbourDepths: [1, 1, 1, 1], historyDepth: 1, motion: 0,
+                                                       texelAngle: 1) {
                             next[t] = CloudTemporal.clamp(history[t], to: CloudTemporal.varianceBox(four))
                         }
                     }

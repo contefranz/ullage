@@ -15,10 +15,10 @@ import Foundation
 // - a marched texel takes max(1/16, 1/(n + 1)) of its new sample, n the
 //   samples its history holds: the samples' mean while there are fewer than
 //   16, then an exponential average;
-// - an unmarched texel takes its history; where one of the four texels
-//   marched around it loses its history this frame (the reprojection failed
-//   nearby, or the far layer took it), clamped to the YCoCg variance box of
-//   their new samples.
+// - an unmarched texel takes its history; where the reprojection may fail
+//   nearby (one of the four texels marched around it left to the far layer,
+//   or its depth and the texel's history parting by a texel at this frame's
+//   motion), clamped to the YCoCg variance box of their new samples.
 // The history is read with Catmull-Rom (five bilinear taps), its overshoot
 // clamped to the taps' range, and kept or rejected texel by texel
 // on its stored mean depth (`keepsHistory`). Each read takes from the
@@ -174,20 +174,27 @@ public enum CloudTemporal {
     }
 
     /// Whether a texel not marched is clamped to the box of the four marched
-    /// around it: where one of them loses its history this frame (the march
-    /// tests each marched texel's as the resolve will, and says so in its
-    /// depth's w), so the reprojection failed nearby and the texel's own
-    /// history, kept by its depth, may still hold what was there. Elsewhere
-    /// its history is a better estimate than four texels two away: clamped
-    /// every frame of a still view, fine detail went towards its neighbours
-    /// (the 8 × 8 blocks of `testSettledFrameMatchesTheJitterMean` 3.0 % off
-    /// the jitters' mean after 64 frames, 1.3 % unclamped). The box is of
-    /// the four's new samples, points at one sub-texel offset, which at an
-    /// edge often all lie on one side of it (their box at every frame left
+    /// around it: where the reprojection may fail nearby, that is where one
+    /// of the four is left to the far layer, or where its new depth and the
+    /// texel's history would part by `rejectionTexels` at this frame's
+    /// motion (`parallax`; the disocclusions `keepsHistory` rejects), so the
+    /// texel's own history, kept by its depth, may still hold what was there.
+    /// Elsewhere its history is a better estimate than four texels two away:
+    /// clamped every frame of a still view, fine detail went towards its
+    /// neighbours (the 8 × 8 blocks of `testSettledFrameMatchesTheJitterMean`
+    /// 3.0 % off the jitters' mean after 64 frames, 1.3 % unclamped). The box
+    /// is of the four's new samples, points at one sub-texel offset, which at
+    /// an edge often all lie on one side of it (their box at every frame left
     /// edges at half a point sample's error,
     /// `testCheckerboardConvergesOnTheFootprint`): acceptable only where the
-    /// history it clamps is in doubt.
-    public static func clampsBetween(neighbourFails: [Bool]) -> Bool { neighbourFails.contains(true) }
+    /// history it clamps is in doubt. (Each marched texel's own test, read
+    /// by the four texels around it, cost the pad a quarter of a millisecond.)
+    public static func clampsBetween(neighbourFarLayer: [Bool], neighbourDepths: [Double], historyDepth: Double,
+                                     motion: Double, texelAngle: Double) -> Bool {
+        neighbourFarLayer.contains(true) || neighbourDepths.contains {
+            parallax($0, historyDepth, motion: motion, texelAngle: texelAngle) >= rejectionTexels
+        }
+    }
 
     /// A history value clamped to the box (in YCoCg and opacity), back in
     /// premultiplied RGB and opacity.
@@ -257,6 +264,27 @@ public enum CloudTemporal {
             min(max(v[k], taps.map { $0[k] }.min()!), taps.map { $0[k] }.max()!)
         }
     }
+
+    // MARK: Parallax
+
+    /// The most the clouds moved against the camera since last frame, m: the
+    /// low layer's translation in the reprojection (the camera's motion
+    /// over the Earth's body and the wind's drift), and the mid layer's
+    /// drift apart from it. A turn moves every depth alike.
+    public static func motion(translation: Double, driftApart: Double) -> Double { translation + driftApart }
+
+    /// The most two contents at linear depths a and b on one ray can part
+    /// between last frame and this one, texels of `texelAngle` (rad):
+    /// motion × |1/a − 1/b|. Infinite depths (none) count as 0 inverse.
+    public static func parallax(_ a: Double, _ b: Double, motion: Double, texelAngle: Double) -> Double {
+        func inverse(_ z: Double) -> Double { z.isFinite && z < 1e29 ? 1 / max(z, 1) : 0 }
+        return motion * abs(inverse(a) - inverse(b)) / texelAngle
+    }
+
+    /// Under this parallax a reprojection at one depth stands for one at
+    /// another: the rejection's second step is the first (a still view's,
+    /// the pad's), its read within a tenth of a texel.
+    public static let exactTexels = 0.1
 
     // MARK: Rejection
 

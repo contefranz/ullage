@@ -25,20 +25,20 @@ public struct CloudSettings: Codable, Equatable {
     /// Force a regime, for look-dev: "auto", "march" or "far".
     public var regime = "auto"
     /// The march's steps through clear air, and its light march's reach (m;
-    /// its samples are CloudLighting's). 48: LR2's plan had 32, which cost
-    /// nothing less at the pad and drew small cumulus 25 km off too faint
-    /// (their rays stepped over them; `CloudTemporalRenderTests.
-    /// testDistantCumulusHoldsAtTheStep`). It saves 1.6 ms on fresh frames
-    /// (10× warp, resets) only.
-    public var steps = 48
+    /// its samples are CloudLighting's). 32 since LR2 (48 before): with each
+    /// ray's samples jittered and the history averaging a texel's marches,
+    /// and the step through a layer at most `layerStep`, 48 drew nothing
+    /// more (distant cumulus 0.933 of 1,024 steps' against 0.934) and cost
+    /// 0.5 ms more at the pad, 1.4 ms on fresh frames.
+    public var steps = 32
     /// The longest step through a layer's clear air, m: half the shape
     /// volume's finest Worley cell (16 cells across its 16,384 m period),
     /// so the march samples the clouds' own scale at its Nyquist rate. The
     /// near field's step grows with the distance (2 t / steps, a kilometre
     /// 25 km off), and slant rays through a layer there stepped over 1-2 km
     /// cumulus: 20 % too faint against 1,024 steps at 48 steps, 33 % at 32;
-    /// 7 % at 512 m, 2 % at 256 m (`CloudTemporalRenderTests.
-    /// testDistantCumulusHoldsAtTheStep`).
+    /// 7 % at 512 m, 2 % at 256 m, at 32 steps or 48 alike
+    /// (`CloudTemporalRenderTests.testDistantCumulusHoldsAtTheStep`).
     public var layerStep = 512.0
     public var lightDistance = 1_500.0
     /// The near field's reach, m.

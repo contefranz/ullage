@@ -218,7 +218,7 @@ final class CloudRenderTests: XCTestCase {
     /// Before, the far layer drew the cover overhead (0.1 at 1/10). The
     /// march found less, its clear-air steps kilometres long out there; with
     /// its steps through a layer at most 512 m (LR2's `layerStep`) it finds
-    /// the field too (0.78 and 0.98).
+    /// the field too (0.76 and 0.98).
     func testFarLayerHoldsThePadsHorizon() throws {
         for (cover, field) in [(0.1, 0.79), (0.3, 0.99)] {
             let weather = try Self.uniformWeather(low: cover)
@@ -885,7 +885,7 @@ final class CloudRenderTests: XCTestCase {
     /// LUT's radiance over the same view, texel by texel where both cover.
     /// The march settled (65 still frames: each texel's 16 marches through
     /// its Halton points and jitters averaged, as the app shows it; a single
-    /// fresh frame's worst texel is 7 % off, 15 % at 32 clear-air steps).
+    /// fresh frame's worst texel is 15 % off at 32 clear-air steps, 7 % at 48).
     func testMarchMatchesTheFarLUTOnASlab() throws {
         let march = try render(Self.slabShot(regime: "march"), frames: 65)
         let far = try render(Self.slabShot(regime: "far"))

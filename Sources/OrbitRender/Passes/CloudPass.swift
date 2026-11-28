@@ -144,6 +144,7 @@ public final class CloudPass: RenderPass, HalfResEffect {
         var report: Report
         var reprojection: simd_float4x4
         var driftMid: SIMD4<Float>
+        var cloudMotion: Double
         var historyValid: Bool
         var reprojects: Bool
     }
@@ -521,6 +522,7 @@ public final class CloudPass: RenderPass, HalfResEffect {
         let out: (color: MTLTexture, depth: MTLTexture)
         let reprojection: simd_float4x4
         let driftMid: SIMD4<Float>
+        let cloudMotion: Double
         let motion: Double
         let historyValid: Bool
         let reprojects: Bool
@@ -533,6 +535,7 @@ public final class CloudPass: RenderPass, HalfResEffect {
             out = (color, depth)
             reprojection = d.reprojection
             driftMid = d.driftMid
+            cloudMotion = d.cloudMotion
             motion = d.report.motionPixels
             historyValid = d.historyValid
             reprojects = d.reprojects
@@ -541,7 +544,7 @@ public final class CloudPass: RenderPass, HalfResEffect {
                   let hd = f.history.pair(Self.historyDepth, descriptor: depthD) else { return }
             history = (hc.previous, hd.previous, hc.valid && hd.valid, f.history.previousTag(Self.historyColor))
             out = (hc.current, hd.current)
-            (reprojection, driftMid) = reprojectionMatrices(f, frame: frame)
+            (reprojection, driftMid, cloudMotion) = reprojectionMatrices(f, frame: frame)
             motion = motionPixels(f, frame: frame, reprojection: reprojection)
             historyValid = history.valid && previous != nil && !f.scene.clock.temporalReset
             // Far away the surface layer takes every texel: no march, nothing
@@ -577,7 +580,10 @@ public final class CloudPass: RenderPass, HalfResEffect {
         r.driftMid = driftMid
         let upWorld = frame.icrfToBody.transposed * Ellipsoid.wgs84.normal(latitude: frame.latitude, longitude: frame.longitude)
         r.up = SIMD4(Float(upWorld.x), Float(upWorld.y), Float(upWorld.z), Float(frame.altitude))
-        r.layers = SIMD4(Float(CloudLayerModel.midBase), Float(frame.radius), 0, 0)
+        // The clouds' motion against the camera and a texel's angle, for the
+        // parallax between depths (CloudTemporal.parallax).
+        let texelAngle = 2 * tan(f.scene.camera.fovY / 2) / max(f.scene.camera.viewport.height, 1) * Double(scale)
+        r.layers = SIMD4(Float(CloudLayerModel.midBase), Float(frame.radius), Float(cloudMotion), Float(texelAngle))
         breakComputeMerge(f)
         guard let enc = f.makeComputeEncoder() else { return }
         f.bindFrameUniforms(enc)
@@ -632,7 +638,7 @@ public final class CloudPass: RenderPass, HalfResEffect {
                            regimes: regimes, frame: frame, epoch: f.scene.clock.simTime, sunLight: u.sunLight,
                            scale: scale, footprintAngle: Double(u.footprint.x))
         drawn = Drawn(frameIndex: clock.frameIndex, simTime: clock.simTime, report: lastFrame, reprojection: reprojection,
-                      driftMid: driftMid,
+                      driftMid: driftMid, cloudMotion: cloudMotion,
                       historyValid: historyValid, reprojects: reprojects)
     }
 
@@ -1101,16 +1107,19 @@ public final class CloudPass: RenderPass, HalfResEffect {
     /// This frame's camera-relative world to last frame's clip space for
     /// the low layer's clouds, which drifted with its wind
     /// (CloudFrame.reprojection(from:drift:)), in Double until the product
-    /// with last frame's view-projection; and what to add to its clip for
-    /// the mid layer's, which drifted with theirs.
-    private func reprojectionMatrices(_ f: FrameContext, frame: CloudFrame) -> (simd_float4x4, SIMD4<Float>) {
-        guard let previous, !f.scene.clock.temporalReset else { return (f.viewProjection, .zero) }
+    /// with last frame's view-projection; what to add to its clip for the
+    /// mid layer's, which drifted with theirs; and the most any cloud moved
+    /// against the camera (m).
+    private func reprojectionMatrices(_ f: FrameContext, frame: CloudFrame) -> (simd_float4x4, SIMD4<Float>, Double) {
+        guard let previous, !f.scene.clock.temporalReset else { return (f.viewProjection, .zero, 0) }
         let steps = advection.steps
         let (r, t) = frame.reprojection(from: previous, drift: steps[0])
         let low = f.frame.previousViewProjection * simd_float4x4(rotation: r, translation: t)
         let d = previous.icrfToBody.transposed * (steps[0] - steps[1])
         let mid = f.frame.previousViewProjection * SIMD4<Float>(Float(d.x), Float(d.y), Float(d.z), 0)
-        return (low, mid)
+        // The most any cloud moved against the camera (m): the low layer's
+        // translation, and the mid layer's drift apart from it.
+        return (low, mid, CloudTemporal.motion(translation: t.length, driftApart: d.length))
     }
 
     /// R1's blue noise, for the march's jitter when no slot holds it (a
