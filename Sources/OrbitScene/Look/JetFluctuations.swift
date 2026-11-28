@@ -180,13 +180,16 @@ public enum JetFluctuations {
     /// behind the S-II, whose J-2s are at v 0.97 just after staging).
     public static func jetShare(_ v: Double) -> Double { 1 - PlumeMember.smoothstep(0.85, 0.95, v) }
 
-    /// Whether a ballooned member's boundary billows: its smoke's, a
-    /// kerosene or solid exhaust's, does; a clear exhaust's ice fan (the
+    /// Whether a ballooned member's boundary billows: a kerosene exhaust's
+    /// smoke does (the S-IC's at burnout). A clear exhaust's ice fan (the
     /// J-2's, the SPS's) keeps its mean boundary, faint against the dark
     /// sky, whose billows would read the noise across a fan hundreds of
     /// metres wide (1.6 ms more in a chase behind the S-II, where they
-    /// cost nothing before).
-    public static func billows(_ m: PlumeMember) -> Bool { m.condensationDensity <= 0 }
+    /// cost nothing before); so do the solid motors' (the retros' and the
+    /// ullage motors' at staging), whose billows put the march's billow
+    /// variant in a frame that had none: 0.8 ms with auto exposure, 0.3 ms
+    /// over main's (L: cost, not look).
+    public static func billows(_ m: PlumeMember) -> Bool { m.condensationDensity <= 0 && m.family != .solid }
 
     // MARK: Where the jet is mixed
 

@@ -63,7 +63,7 @@ struct PlumeMember {
     float4 bendFar;     // k 4-7
     float4 flow;        // x: the exhaust's speed (m/s), y: the stream along it (m/s), zw: the seed offset's xy
     float4 condensate;  // rgb: the ice's scattering per channel over green's, w: the gas's density over the
-                        // exit's where it begins (0: no ice)
+                        // exit's where it begins (0: no ice, the boundary billows; -1: no ice, nor billows)
     float4 deckCentre;  // the ground it meets: xyz the opening's centre, w the deck's share of the flow
     float4 deckNormal;  // xyz the deck's normal, w the wall jet's reach (0: none)
     float4 deckAxis;    // xyz the opening's axis, w its half side
@@ -672,8 +672,8 @@ inline void plume_member_t(thread PlumeSample &s, const device PlumeMember &m, i
             // field over (JetFluctuations.jetShare).
             float a = MODE == 2 && v < 0.95
                 ? plume_mixedness(m, x, r, R, pf) * (1.0 - plume_smoothstep(0.85, 0.95, v)) : 0.0;
-            // (Not a clear exhaust's ice fan: JetFluctuations.billows.)
-            bool billow = v > 0.0 && m.disk.w > 0.0 && m.condensate.w <= 0.0 && cut > 0.0 && cut < 1.0;
+            // (Not a clear exhaust's ice fan, nor a solid's smoke: JetFluctuations.billows.)
+            bool billow = v > 0.0 && m.disk.w > 0.0 && m.condensate.w == 0.0 && cut > 0.0 && cut < 1.0;
             if (a > 0.0 || billow) {
                 float eddy = m.noise.x + m.noise.y * x;
                 float footprint = length(p) * pf.params.z;

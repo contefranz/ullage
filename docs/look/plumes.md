@@ -466,6 +466,12 @@ a factor of 5-8 in light between neighbouring eddies, the core's mottling.
   (the J-2's above staging, the SPS's) keeps its mean boundary, faint
   against the dark sky: its billows would read the noise across a fan
   hundreds of metres wide, 1.6 ms more behind the S-II 10 s after staging.
+  So do the solid motors' smoke (the retros' and the ullage motors' at
+  staging, L: cost): their billows put the march's billow variant in the
+  staging frame, 0.8 ms with auto exposure, 0.3 ms over today's. It was
+  the variant's code, not its noise reads: a stricter footprint fade or
+  reading the noise only in front of half opacity left the cost as it
+  was.
 - **The heat on its excess.** The temperature's excess over the air
   follows the exhaust's share where the jet is mixed: the core's gas as it
   mixes and the flame's heat beyond its tip, as the mixture fraction falls
@@ -504,21 +510,23 @@ a factor of 5-8 in light between neighbouring eddies, the core's mottling.
   - the mean column through the F-1 at the pad within 2 % of the mean
     field's, side-on at 6-160 m: by day its light and optical depth over
     384 moments (within 0.7 %); at night, beyond the flame, each point's
-    light over the field's own distribution (within 0.3 %);
+    light over the field's own distribution (within 0.1 %);
   - the light's mean over a Gaussian noise, point by point, out to 1.42 R:
     within 0.01 % (bound 0.5 %);
   - columns tangent to the far field beyond the flame at 1.2-1.4 R, the
     edge alone: the light's mean within 0.01 % over a Gaussian noise and
-    +1.9 to +2.9 % over the field's own distribution (bounds 1 % and
-    3.5 %; L: the volume noise holds more than a Gaussian between 1 and
-    2 σ, so the edge draws a little more). The field's own distribution is
-    the volume noise's histogram over its texels, two layers cross-faded
-    as a band's are; draws through the field had too few distinct eddies
-    for the tail (±3 % between draws of 20,000);
+    −0.38 to +0.37 % over the field's own distribution (bounds 1 % and 2.5 %).
+    The field's own distribution is the volume noise as the field reads
+    it, trilinear between its texels at 2^17 points spread evenly over its
+    tile, a channel a layer, the two cross-faded as a band's are (unit
+    variance within 1 %); draws through the field had too few distinct
+    eddies for the tail (±3 % between draws of 20,000), and the raw texels
+    are 1.2 % wider than the filtered noise `noiseDeviation` was measured
+    on;
   - the partly ballooned F-1 (30 km, v 0.44; 45 km, v 0.70): columns
     through the axis and tangent at 1.0-1.3 R where the heat is drawn,
-    within 0.01 % over a Gaussian noise and +2.8 % at most over the
-    field's own distribution;
+    within 0.01 % over a Gaussian noise and −0.25 to +0.57 % over the field's
+    own distribution;
   - the heat on its excess: with none (a warm air, the gas at it) the light
     follows the density alone; below the contrast's hold the drawn
     excursion is the excess times the fluctuation; none drawn above the

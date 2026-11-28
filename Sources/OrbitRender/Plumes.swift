@@ -123,7 +123,8 @@ enum Plumes {
             bendSpan: f4(m.bend.length, m.fadeStart ?? -1, m.bend.largest, m.handoverFade?.upperBound ?? -1),
             bendNear: offsets(m.bend, 0), bendFar: offsets(m.bend, 4),
             flow: f4(m.exhaustSpeed, m.coflow, o.x, o.y),
-            condensate: f4(m.iceTint, m.condensationDensity),
+            condensate: f4(m.iceTint, m.condensationDensity > 0 ? m.condensationDensity
+                                                                : JetFluctuations.billows(m) ? 0 : -1),
             deckCentre: f4(m.impingement?.centre ?? .zero, m.impingement?.deckShare ?? 0),
             deckNormal: f4(m.impingement?.normal ?? .zero, m.impingement?.reach ?? 0),
             deckAxis: f4(m.impingement?.openingAxis ?? .zero, m.impingement?.openingHalf ?? 0),
@@ -413,7 +414,8 @@ struct PlumeMemberGPU {
     var flow: SIMD4<Float>        // x: the exhaust's speed (m/s), y: the stream along it (m/s), zw: the
                                   // cluster's seed's offset in the tile, xy
     var condensate: SIMD4<Float>  // rgb: the ice's scattering per channel over green's, w: the gas's density
-                                  // over the exit's where it begins (0: no ice)
+                                  // over the exit's where it begins (0: no ice, the boundary billows; -1: no
+                                  // ice, nor billows: JetFluctuations.billows)
     var deckCentre: SIMD4<Float>  // the ground it meets (PlumeImpingement): xyz the opening's centre, w: the
                                   // deck's share of the flow
     var deckNormal: SIMD4<Float>  // xyz: the deck's normal, w: the wall jet's reach (0: none)

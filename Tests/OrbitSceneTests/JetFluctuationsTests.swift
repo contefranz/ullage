@@ -201,45 +201,43 @@ final class JetFluctuationsTests: XCTestCase {
         XCTAssertGreaterThan(boundary, 0.02, "the boundary billows")
     }
 
-    /// The turbulence's noise as it is drawn (unit variance, nearly a
-    /// Gaussian): its values through the F-1's plume at many moments and
-    /// seeds.
-    /// The volume noise's own distribution, unit variance (over
-    /// `PlumeTurbulence.noiseDeviation`): every other texel of its 128³ a
-    /// channel (its finest octave's cells are 4 texels), histogrammed in
-    /// bins of 0.02, as (value, weight) pairs. Exact for the texture, where
-    /// draws through the field are not: its few eddies in the tail set the
-    /// edge's light, ±3 % between draws of 20,000.
-    static let own: [(value: Double, weight: Double)] = {
-        let n = VolumeNoiseField.size, width = 0.02
+    /// The volume noise's own distribution as the field reads it, one
+    /// channel: trilinear between its texels (`PlumeTurbulence.texel`, as
+    /// the GPU's linear sampler reads them, and as `noiseDeviation` was
+    /// measured) at 2^17 points spread evenly over its tile (Roberts' R3
+    /// sequence, off the lattice), over `PlumeTurbulence.noiseDeviation`,
+    /// in bins of 0.02, as (value, weight) pairs. Converged, where draws
+    /// through the field are not: their few distinct eddies set the edge's
+    /// tail, ±3 % between draws of 20,000. (The raw texels have a deviation
+    /// of 0.2934 against the filtered 0.2898: they would scale the noise
+    /// 1.2 % too wide and the edge's light 2-3 % too bright.)
+    static func own(channel: Int) -> [(value: Double, weight: Double)] {
+        let count = 1 << 17, width = 0.02
+        let alpha = (0.8191725133961645, 0.6710436067037893, 0.5497004779019703)
         var counts: [Int: Int] = [:]
-        var total = 0
-        for channel in 0..<2 {
-            for x in stride(from: 0, to: n, by: 2) {
-                for y in stride(from: 0, to: n, by: 2) {
-                    for z in stride(from: 0, to: n, by: 2) {
-                        let v = (2 * VolumeNoiseField.value(x, y, z, channel: channel) - 1) / PlumeTurbulence.noiseDeviation
-                        counts[Int((v / width).rounded()), default: 0] += 1
-                        total += 1
-                    }
-                }
-            }
+        for k in 0..<count {
+            let c = Vec3((0.5 + Double(k) * alpha.0).truncatingRemainder(dividingBy: 1),
+                         (0.5 + Double(k) * alpha.1).truncatingRemainder(dividingBy: 1),
+                         (0.5 + Double(k) * alpha.2).truncatingRemainder(dividingBy: 1))
+            let v = (2 * PlumeTurbulence.texel(c, channel: channel) - 1) / PlumeTurbulence.noiseDeviation
+            counts[Int((v / width).rounded()), default: 0] += 1
         }
-        return counts.keys.sorted().map { (Double($0) * width, Double(counts[$0]!) / Double(total)) }
-    }()
+        return counts.keys.sorted().map { (Double($0) * width, Double(counts[$0]!) / Double(count)) }
+    }
 
     /// The field's own distribution: a band's two layers cross-faded half a
     /// life apart, (a n1 + (1 − a) n2)/√(a² + (1 − a)²) with a uniform over
-    /// the life (`PlumeTurbulence.field`), n1 and n2 the noise's own,
-    /// independent (their offsets are hashed apart); at the cross-fade's
-    /// ends a single layer's.
+    /// the life (`PlumeTurbulence.field`), n1 the volume noise's first
+    /// channel as the field reads it (`own`), n2 its second, independent
+    /// (their offsets are hashed apart); at the cross-fade's ends a single
+    /// layer's.
     static let blended: [(value: Double, weight: Double)] = {
-        let width = 0.02, steps = 20
+        let width = 0.02, steps = 20, first = own(channel: 0), second = own(channel: 1)
         var counts: [Int: Double] = [:]
         for i in 0..<steps {
             let a = (Double(i) + 0.5) / Double(steps), norm = (a * a + (1 - a) * (1 - a)).squareRoot()
-            for p in own {
-                for q in own {
+            for p in first {
+                for q in second {
                     counts[Int(((a * p.value + (1 - a) * q.value) / norm / width).rounded()), default: 0]
                         += p.weight * q.weight / Double(steps)
                 }
@@ -357,15 +355,15 @@ final class JetFluctuationsTests: XCTestCase {
     /// Columns tangent to the F-1's far field beyond its flame at 1.2-1.4 R
     /// (the edge alone, where the fluctuation's tail is heaviest), thin:
     /// each point's light over the noise against the mean field's, within
-    /// 1 % for a Gaussian noise (the closed form is exact) and 3.5 % over
-    /// the field's own distribution (`blended`): +1.9 to +2.9 % measured,
-    /// the volume noise holding more than a Gaussian between 1 and 2 σ
-    /// (kurtosis 2.7, its 1 % tails at ±2.2 σ), so the edge, where the
-    /// exhaust is there when the noise is above 1-1.5, draws a little more.
-    /// (Draws of the noise through the field gave −0.9 to −2.0 % at 1,500
-    /// and ±3 % between draws even at 20,000: too few distinct eddies.)
+    /// 1 % for a Gaussian noise (the closed form is exact) and 2.5 % over
+    /// the field's own distribution (`blended`, unit variance within 1 %;
+    /// −0.38 to +0.37 % measured). (Draws of the noise through the field gave
+    /// −0.9 to −2.0 % at 1,500 and ±3 % between draws even at 20,000: too
+    /// few distinct eddies.)
     func testTangentColumnsKeepTheLight() {
         let m = member(ApolloExhaust.f1, altitude: 0)
+        let variance = Self.blended.reduce(0) { $0 + $1.weight * $1.value * $1.value }
+        XCTAssertEqual(variance, 1, accuracy: 0.02, "the field's own distribution has unit variance")
         var report: [String] = []
         for x in [2.0 * m.flameLength, 3 * m.flameLength] {
             let big = m.radius(atX: x)
@@ -384,7 +382,7 @@ final class JetFluctuationsTests: XCTestCase {
                                      100 * (gaussian / mean - 1), 100 * (drawn / mean - 1)))
                 XCTAssertGreaterThan(mean, 0)
                 XCTAssertEqual(gaussian / mean, 1, accuracy: 0.01, "x \(x) m at \(b) R")
-                XCTAssertEqual(drawn / mean, 1, accuracy: 0.035, "x \(x) m at \(b) R, the noise's own values")
+                XCTAssertEqual(drawn / mean, 1, accuracy: 0.025, "x \(x) m at \(b) R, the noise's own values")
             }
         }
         print("JetFluctuationsTests: tangent columns' light:", report.joined(separator: "; "))
@@ -394,8 +392,8 @@ final class JetFluctuationsTests: XCTestCase {
     /// gas fluctuates with its heat and the free expansion's billows: the
     /// columns through the axis and tangent at 1.0-1.3 R, where the heat is
     /// drawn, keep the mean field's light within 1 % for a Gaussian noise
-    /// and 3.5 % over the field's own distribution (+2.8 % at most measured,
-    /// at 1.3 R; as `testTangentColumnsKeepTheLight`). The heat's light is the jet's
+    /// and 2.5 % over the field's own distribution (−0.25 to +0.57 % measured;
+    /// as `testTangentColumnsKeepTheLight`). The heat's light is the jet's
     /// share's alone, normalised over the jet's factor; the expansion's
     /// share takes the mean light (with the light normalised for the whole
     /// profile the columns ran 10-25 % over at 1.0-1.3 R).
@@ -432,7 +430,7 @@ final class JetFluctuationsTests: XCTestCase {
                                          100 * (drawn / mean - 1)))
                     XCTAssertGreaterThan(mean, 0)
                     XCTAssertEqual(gaussian / mean, 1, accuracy: 0.01, "\(altitude) m, x \(x) m at \(impact) R")
-                    XCTAssertEqual(drawn / mean, 1, accuracy: 0.035, "\(altitude) m, x \(x) m at \(impact) R, own values")
+                    XCTAssertEqual(drawn / mean, 1, accuracy: 0.025, "\(altitude) m, x \(x) m at \(impact) R, own values")
                 }
             }
             XCTAssertGreaterThan(heated, 1, "the heat is drawn fluctuating at \(altitude) m")
@@ -510,6 +508,18 @@ final class JetFluctuationsTests: XCTestCase {
             }
             XCTAssertEqual(sum / weight / mean, 1, accuracy: 0.01, "q \(q)")
             XCTAssertGreaterThan(zero, 0.05, "q \(q): it billows")
+        }
+        // The solid motors' smoke (the retros', the ullage motors' at
+        // staging) keeps its mean boundary: a cost, not a look.
+        for (name, engine) in [("S-IC retro", ApolloExhaust.sICRetro), ("S-II ullage", ApolloExhaust.sIIUllage)] {
+            let solid = member(engine, altitude: 65_000)
+            XCTAssertFalse(JetFluctuations.billows(solid))
+            let xs = 0.3 * solid.length, rs = 1.25 * solid.radius(atX: xs)
+            let still = solid.sample(x: xs, r: rs).extinction
+            for z in [-2.0, 0, 2] {
+                XCTAssertEqual(solid.sample(x: xs, r: rs, noise: JetFluctuations.Noise(value: z)).extinction, still,
+                               accuracy: 1e-12 * max(still, 1e-30), "\(name) z \(z)")
+            }
         }
     }
 }
