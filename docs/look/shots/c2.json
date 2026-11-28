@@ -18,14 +18,14 @@
      "reference": "LR2: a look-dev weather sample (low cover 0.4, base 1,000 m, top 2,500 m) from the pad, the clouds alone, 32 frames settled",
      "camera": {"yaw": -60, "pitch": -12, "distance": 300, "fov": 50},
      "settings": {"transparency": {"testBackdrop": true}, "atmosphere": {"enabled": false}, "particle": {"quality": "off"},
-                  "post": {"exposure": {"mode": "manual", "ev100": 14}},
+                  "post": {"exposure": {"mode": "manual", "ev100": 14}, "bloom": 0, "sunGlare": false},
                   "cloud": {"lookDev": {"cover": 0.4, "base": 1000, "thickness": 1500, "field": true}, "regime": "march"}}},
     {"name": "c2-cumulus-zoom", "scenario": "as506-first-motion", "showOrbit": false, "width": 960, "height": 600,
      "settle": 32,
      "reference": "LR2: the same cumulus zoomed (10°) from the pad, 32 frames settled",
      "camera": {"yaw": -60, "pitch": -8, "distance": 300, "fov": 10},
      "settings": {"transparency": {"testBackdrop": true}, "atmosphere": {"enabled": false}, "particle": {"quality": "off"},
-                  "post": {"exposure": {"mode": "manual", "ev100": 14}},
+                  "post": {"exposure": {"mode": "manual", "ev100": 14}, "bloom": 0, "sunGlare": false},
                   "cloud": {"lookDev": {"cover": 0.4, "base": 1000, "thickness": 1500, "field": true}, "regime": "march"}}}
   ]
 }

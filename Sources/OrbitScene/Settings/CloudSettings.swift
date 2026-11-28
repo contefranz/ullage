@@ -28,17 +28,22 @@ public struct CloudSettings: Codable, Equatable {
     /// its samples are CloudLighting's). 32 since LR2 (48 before): with each
     /// ray's samples jittered and the history averaging a texel's marches,
     /// and the step through a layer at most `layerStep`, 48 drew nothing
-    /// more (distant cumulus 0.933 of 1,024 steps' against 0.934) and cost
+    /// more (distant cumulus 0.934 of 1,024 steps' against 0.936) and cost
     /// 0.5 ms more at the pad, 1.4 ms on fresh frames.
     public var steps = 32
-    /// The longest step through a layer's clear air, m: half the shape
-    /// volume's finest Worley cell (16 cells across its 16,384 m period),
-    /// so the march samples the clouds' own scale at its Nyquist rate. The
-    /// near field's step grows with the distance (2 t / steps, a kilometre
-    /// 25 km off), and slant rays through a layer there stepped over 1-2 km
-    /// cumulus: 20 % too faint against 1,024 steps at 48 steps, 33 % at 32;
-    /// 7 % at 512 m, 2 % at 256 m, at 32 steps or 48 alike
-    /// (`CloudTemporalRenderTests.testDistantCumulusHoldsAtTheStep`).
+    /// The longest step through the low layer's clear air, m (the mid
+    /// layer's as much of its own shape's period, twice the low's): half
+    /// the shape volume's finest Worley cell (16 cells across its 16,384 m
+    /// period). L: the cap's Nyquist reading of that cell is disputed (the
+    /// threshold carves features smaller than a cell); the measured effect
+    /// sets it. The near field's step grows with the distance (2 t / steps,
+    /// a kilometre and more 25 km off), and slant rays through a layer there
+    /// stepped over 1-2 km cumulus: 32 % too faint against 1,024 steps at 32
+    /// steps, 20 % at 48; 6 % at 512 m, 2 % at 256 m
+    /// (`CloudTemporalRenderTests.testDistantCumulusHoldsAtTheStep`); and the
+    /// pad's band 1.5-5° up 30 % thin, 8 % with it
+    /// (`testSlantRaysReachTheFarLayers`). A ray may take as many capped
+    /// steps as its path through the layers needs.
     public var layerStep = 512.0
     public var lightDistance = 1_500.0
     /// The near field's reach, m.

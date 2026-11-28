@@ -54,9 +54,11 @@ public enum CloudTemporal {
     /// (features four texels across; at the Nyquist itself no interpolation
     /// holds). A history read every frame for 64 frames, a texel's window at
     /// 1/16, kept 0.43 of it at a tenth of a texel a frame: the flown
-    /// chase's edges came out 1.29 times as wide as the same instant's mean
-    /// over fresh jitters (`testFlownChaseKeepsItsHistory`; 1.06 with the
-    /// rule). So each read multiplies the count
+    /// chase's edges came out 1.42 times as wide as the same instant's mean
+    /// over fresh jitters (`testFlownChaseKeepsItsHistory`; 1.10 with the
+    /// rule, the plan's limit: the three reads between a texel's marches,
+    /// which no blend weight reaches, take the rest, and a power of 12 bought
+    /// 1.095). So each read multiplies the count
     /// by r^k: at steady state, marched one frame in four, the count is
     /// 1/(1 − r^4k) and the detail kept k/(k + 1) of it (for r near 1); k = 9
     /// holds 0.9, the plan's 10 %. A still view reads at the texels'
@@ -147,12 +149,25 @@ public enum CloudTemporal {
     /// A texel's jitter on march k (orbit_effectJitter at the march's
     /// thread position: with the checkerboard, the texel's place in the
     /// lattice of the frame's marched texels, so each frame's samples are
-    /// R1's blue noise over that lattice).
-    public static func jitter(thread x: Int, _ y: Int, marchIndex k: Int, noise: BlueNoise = .shared) -> Double {
+    /// R1's blue noise over that lattice). The four texels of a 2 × 2 block
+    /// share that place and march k, on the checkerboard's four frames
+    /// (`phase`, the frame index's two low bits): each takes a quarter more,
+    /// so the four are stratified (they shared one jitter: #116's review).
+    public static func jitter(thread x: Int, _ y: Int, marchIndex k: Int, phase: Int = 0,
+                              noise: BlueNoise = .shared) -> Double {
         let n = noise.size
         let v = Double(noise.values[(y % n) * n + x % n])
-        return (v + jitterRotation(marchIndex: k)).truncatingRemainder(dividingBy: 1)
+        return (v + jitterRotation(marchIndex: k) + Double(phase & 3) / 4).truncatingRemainder(dividingBy: 1)
     }
+
+    /// A texel's layer, in its depths' w: the march adds `midTagMarch` where
+    /// the mid layer holds most of a ray's opacity, the history adds
+    /// `midTagHistory` to its samples' count (at most 15). The reprojection
+    /// drifts each with its own layer's wind.
+    public static let midTagMarch = 1e6, midTagHistory = 16.0
+
+    /// The samples a history's depth w holds, its layer's tag taken off.
+    public static func samples(depthW w: Double) -> Double { max(w >= midTagHistory ? w - midTagHistory : w, 0) }
 
     // MARK: The variance box
 

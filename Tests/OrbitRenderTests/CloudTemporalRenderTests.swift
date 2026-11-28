@@ -137,6 +137,9 @@ final class CloudTemporalRenderTests: XCTestCase {
         let s = try snapper()
         let prepared = try shot.prepare(system: s.system)
         let (r, capture) = try renderer(fresh)
+        // Fresh frames take no sub-texel point in the app (they never
+        // accumulate); the reference's do, explicitly.
+        (r.graph.pass(named: "Clouds") as? CloudPass)?.jittersFreshFrames = true
         let target = try XCTUnwrap(OffscreenTarget(device: s.device, width: shot.width, height: shot.height))
         var scene = shot.scene(prepared)
         var mean = [[Double]](repeating: [0, 0, 0, 0], count: a.texels.count)
@@ -188,8 +191,8 @@ final class CloudTemporalRenderTests: XCTestCase {
     /// 1,024-step render's, settled alike. The near field's clear-air step
     /// grows with the distance (2 t / steps, about 1.6 km there at 32
     /// steps, 1.0 km at 48), and jittered rays stepped over 1-2 km clouds:
-    /// 33 % too faint at 32, 20 % at 48. The layer's step is now at most half
-    /// the shape's finest cell (`CloudSettings.layerStep`, 512 m): 7 % (2 %
+    /// 32 % too faint at 32, 20 % at 48. The layer's step is now at most half
+    /// the shape's finest cell (`CloudSettings.layerStep`, 512 m): 6 % (2 %
     /// at 256 m), at 32 steps or 48 alike (the ratios printed).
     func testDistantCumulusHoldsAtTheStep() throws {
         let shot = Self.cumulusShot(pitch: -6, fov: 16)
@@ -219,6 +222,103 @@ final class CloudTemporalRenderTests: XCTestCase {
                      mean(more.opacity) / f, mean(uncapped) / f, mean(uncapped48) / f))
         XCTAssertGreaterThan(pick.count, 200, "cumulus 20-30 km off in view")
         XCTAssertEqual(mean(steps.opacity) / f, 1, accuracy: 0.1)
+    }
+
+    /// Slant rays from the pad reach the far layers: under the pad's sky on
+    /// launch day (low cover 0.1, mid 0.2, TM X-64796) the march's opacity
+    /// 1.5-5° up, settled, is within 10 % of a 1,024-step render's. The cap
+    /// on steps through a layer multiplies a slant ray's steps; bound at
+    /// twice the steps, such rays stopped 60-80 km out and left 17-100 % of
+    /// the mid layer unsampled (#116's review). Their budget grows by the
+    /// capped steps their path through the layers needs, and once spent they
+    /// go on uncapped (the ratios at 48 steps and uncapped printed).
+    func testSlantRaysReachTheFarLayers() throws {
+        var shot = Self.cumulusShot(pitch: -3.5, fov: 12)
+        shot.settings.cloud.lookDev = nil
+        shot.settings.cloud.coverageModulation = 0
+        shot.settings.transparency.testBackdrop = false
+        let weather = try CloudRenderTests.uniformWeather(low: 0.1, mid: 0.2)
+        func settled(steps: Int, layerStep: Double = CloudSettings().layerStep) throws -> (width: Int, height: Int, a: [Double]) {
+            var s = shot
+            s.settings.cloud.steps = steps
+            s.settings.cloud.layerStep = layerStep
+            let (c, _) = try still(s, frames: 65, weather: weather)
+            let v = try XCTUnwrap(c.values(.cloudLayer))
+            return (v.width, v.height, v.texels.map { $0[3] })
+        }
+        let fine = try settled(steps: 1024), now = try settled(steps: CloudSettings().steps)
+        let more = try settled(steps: 48), uncapped = try settled(steps: 48, layerStep: 1e9)
+        // The rows 1.5-5° up (the view's axis 3.5° up, 12° across).
+        let rows = (0..<fine.height).filter { row in
+            let e = 3.5 + (0.5 - (Double(row) + 0.5) / Double(fine.height)) * 12
+            return e > 1.5 && e < 5
+        }
+        func mean(_ a: [Double]) -> Double {
+            rows.reduce(0) { s, row in s + (0..<fine.width).reduce(0) { $0 + a[row * fine.width + $1] } }
+                / Double(rows.count * fine.width)
+        }
+        let f = mean(fine.a)
+        print(String(format: "SLANT 1.5-5 deg up, against 1,024 steps (%.4f): %d steps %.3f, 48 %.3f, uncapped at 48 %.3f",
+                     f, CloudSettings().steps, mean(now.a) / f, mean(more.a) / f, mean(uncapped.a) / f))
+        XCTAssertGreaterThan(f, 0.05, "the layers in view")
+        XCTAssertEqual(mean(now.a) / f, 1, accuracy: 0.1)
+    }
+
+    /// The per-texel rejection rejects where depths part: after 9 still
+    /// frames the camera, 3 km from the vehicle, turns 6° about it (about
+    /// 310 m sideways), which parts the cumulus 5-12 km off from the sky
+    /// behind them by several texels. Texels away from the frame's edges
+    /// whose history is rejected (a marched texel's count back to its one
+    /// sample, another's to none) lie where depths part: the log2 depth steps
+    /// by more than half an octave within the move's parallax of them (the
+    /// frame's motion over the nearest clouds' 5 km, about 9 texels; a
+    /// disocclusion is as wide). A still frame rejects none.
+    func testRejectionRejectsWhereDepthsPart() throws {
+        func run(moved: Bool) throws -> (rejected: Int, atEdges: Int, inner: Int) {
+            let a = Self.cumulusShot(yaw: -60, pitch: -12, fov: 40)
+            var b = a
+            b.camera = SnapshotSpec.CameraSpec(yaw: moved ? -54 : -60, pitch: -12, distance: 3_000, fov: 40)
+            var a3 = a
+            a3.camera = SnapshotSpec.CameraSpec(yaw: -60, pitch: -12, distance: 3_000, fov: 40)
+            let s = try snapper()
+            let pa = try a3.prepare(system: s.system), pb = try b.prepare(system: s.system)
+            let (r, capture) = try renderer(a3.settings)
+            let target = try XCTUnwrap(OffscreenTarget(device: s.device, width: a3.width, height: a3.height))
+            for k in 0..<10 {
+                var scene = k < 9 ? a3.scene(pa) : b.scene(pb)
+                scene.clock.frameIndex = 1 + k
+                scene.clock.temporalReset = k == 0
+                _ = r.renderAndWait(scene, into: target)
+            }
+            let report = try XCTUnwrap((r.graph.pass(named: "Clouds") as? CloudPass)?.lastFrame)
+            XCTAssertTrue(report.reprojected)
+            let reach = Int(CloudTemporal.parallax(5_000, 1e30, motion: report.cloudMotion,
+                                                   texelAngle: report.texelAngle).rounded(.up))
+            let d = try XCTUnwrap(capture.values(.cloudDepth))
+            let checker = [(0, 0), (1, 1), (1, 0), (0, 1)][10 & 3]
+            var rejected = 0, atEdges = 0, inner = 0
+            for y in (d.height / 6)..<(d.height * 5 / 6) {
+                for x in (d.width / 6)..<(d.width * 5 / 6) {
+                    let marched = x & 1 == checker.0 && y & 1 == checker.1
+                    inner += 1
+                    guard CloudTemporal.samples(depthW: d.texels[y * d.width + x][3]) == (marched ? 1 : 0) else { continue }
+                    rejected += 1
+                    let window = (-reach...reach).flatMap { j in (-reach...reach).compactMap { i -> Double? in
+                        let yy = y + j, xx = x + i
+                        return yy >= 0 && yy < d.height && xx >= 0 && xx < d.width ? d.texels[yy * d.width + xx][1] : nil
+                    } }
+                    if window.max()! - window.min()! > 0.5 { atEdges += 1 }
+                }
+            }
+            if moved { print("REJECTION the move's parallax: \(reach) texels") }
+            return (rejected, atEdges, inner)
+        }
+        let moved = try run(moved: true), still = try run(moved: false)
+        print("REJECTION moved: \(moved.rejected) of \(moved.inner) inner texels, \(moved.atEdges) at depth edges; " +
+              "still: \(still.rejected)")
+        XCTAssertEqual(still.rejected, 0, "a still frame rejects none")
+        XCTAssertGreaterThanOrEqual(moved.rejected, 10, "the move rejects")
+        XCTAssertGreaterThanOrEqual(Double(moved.atEdges), 0.9 * Double(moved.rejected), "where depths part")
     }
 
     /// The rejection skips its second reprojection only where two depths
@@ -308,7 +408,12 @@ final class CloudTemporalRenderTests: XCTestCase {
     ///   binary at these texels (54 m at 7 km), so the fresh reference is the
     ///   mean of 128 fresh jitters, antialiased as the history is. Before the
     ///   reads took from the history's count (CloudTemporal.responsePower),
-    ///   the edges kept 0.77 of the reference's (a spread of 1.29); 0.94 with it.
+    ///   the edges kept 0.71 of the reference's (a spread of 1.42); 0.91 with
+    ///   it (1.10, the plan's limit: the reads between a texel's marches take
+    ///   the rest). The reference's halves are whole Halton cycles (split by
+    ///   frame parity, one half took the right half-texels and the other the
+    ///   left, a reference blurrier than itself, which flattered the history
+    ///   by 8 %: #116's review).
     func testFlownChaseKeepsItsHistory() throws {
         let s = try snapper()
         let scenario = try XCTUnwrap(Scenario.named("as506-pad"))
@@ -351,7 +456,7 @@ final class CloudTemporalRenderTests: XCTestCase {
             for (i, t) in d.texels.enumerated() where t[1] < 59 {
                 let marched = (i % d.width) & 1 == checker.0 && (i / d.width) & 1 == checker.1
                 counted += 1
-                if t[3] != (marched ? 1 : 0) { kept += 1 }
+                if CloudTemporal.samples(depthW: t[3]) != (marched ? 1 : 0) { kept += 1 }
             }
             keptShares.append(Double(kept) / Double(max(counted, 1)))
         }
@@ -360,13 +465,17 @@ final class CloudTemporalRenderTests: XCTestCase {
         // The same instant drawn fresh, every texel marched, over two sets
         // of 64 jitters.
         var again = try XCTUnwrap(scene)
+        (r.graph.pass(named: "Clouds") as? CloudPass)?.jittersFreshFrames = true
         var halves = [[[Double]]](repeating: [[Double]](repeating: [0, 0, 0, 0], count: held.count), count: 2)
         for k in 0..<128 {
             again.clock.frameIndex = (1 << 24) + k
             again.clock.temporalReset = true
             _ = r.renderAndWait(again, into: target)
             let v = try XCTUnwrap(capture.values(.cloudLayer)).texels
-            for i in held.indices { for c in 0..<4 { halves[k & 1][i][c] += v[i][c] / 64 } }
+            // Whole Halton cycles to each half (by k & 1, one took the
+            // right half-texels and the other the left: a reference less
+            // sharp than itself, which flattered the history by 8 %).
+            for i in held.indices { for c in 0..<4 { halves[(k / CloudTemporal.haltonPeriod) & 1][i][c] += v[i][c] / 64 } }
         }
         let mean = zip(halves[0], halves[1]).map { a, b in zip(a, b).map { ($0 + $1) / 2 } }
         let edges = Self.edgesKept(held, reference: halves[0], halves[1], width: width / 2, height: height / 2)

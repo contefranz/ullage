@@ -108,6 +108,9 @@ public final class CloudPass: RenderPass, HalfResEffect {
         max(2 * r.lowerBound - 12, 0)..<min(2 * r.upperBound, CloudWeatherMap.rows)
     }
     private var slotPipeline: MTLRenderPipelineState?
+    /// Tests: fresh frames take their sub-texel points too (the references
+    /// that average fresh frames over jitters).
+    var jittersFreshFrames = false
     private(set) var noise: CloudNoiseVolumes?
     private var tables: CloudTables?
     private var air: CloudAir?
@@ -566,7 +569,11 @@ public final class CloudPass: RenderPass, HalfResEffect {
         // The texel's own march: its sub-texel point and its jitter's
         // rotation (CloudTemporal), which the march's slot uniforms carry.
         let marchIndex = CloudTemporal.marchIndex(frameIndex: f.scene.clock.frameIndex, checkerboard: reprojects)
-        let offset = CloudTemporal.subTexelOffset(marchIndex: marchIndex)
+        // Frames that never accumulate (10× warp and more, resets,
+        // reprojection off) march through the texels' centres: one point
+        // each through another Halton point every frame made the edges
+        // wobble by up to half a texel (#116's review).
+        let offset = reprojects || jittersFreshFrames ? CloudTemporal.subTexelOffset(marchIndex: marchIndex) : (x: 0.0, y: 0.0)
         let rotation = Float(CloudTemporal.jitterRotation(marchIndex: marchIndex))
         u.temporal = SIMD4(Float(offset.x), Float(offset.y), rotation, Float(marchIndex))
 
@@ -584,12 +591,10 @@ public final class CloudPass: RenderPass, HalfResEffect {
         r.checker = SIMD4(checker.x, checker.y, reprojects ? 1 : 0, marches ? (historyValid ? 1 : 0) : -1)
         r.history = SIMD4(history.tag > 0 ? Float(preExposure / history.tag) : 1, 0, 0, 0)
         r.driftMid = driftMid
-        let upWorld = frame.icrfToBody.transposed * Ellipsoid.wgs84.normal(latitude: frame.latitude, longitude: frame.longitude)
-        r.up = SIMD4(Float(upWorld.x), Float(upWorld.y), Float(upWorld.z), Float(frame.altitude))
         // The clouds' motion against the camera and a texel's angle, for the
         // parallax between depths (CloudTemporal.parallax).
         let texelAngle = 2 * tan(f.scene.camera.fovY / 2) / max(f.scene.camera.viewport.height, 1) * Double(scale)
-        r.layers = SIMD4(Float(CloudLayerModel.midBase), Float(frame.radius), Float(cloudMotion), Float(texelAngle))
+        r.layers = SIMD4(0, 0, Float(cloudMotion), Float(texelAngle))
         breakComputeMerge(f)
         guard let enc = f.makeComputeEncoder() else { return }
         f.bindFrameUniforms(enc)
@@ -1086,6 +1091,10 @@ public final class CloudPass: RenderPass, HalfResEffect {
         let lowBase = s.lookDev?.base ?? low.base
         let lowTop = s.lookDev.map { $0.base + $0.thickness } ?? low.top
         u.lut2 = SIMD4(Float(CloudSlabLUT.minCosine), hasField ? 1 : 0, Float(lowBase), Float(lowTop))
+        // The layers' bands, for the march's budget of capped steps.
+        u.bands = SIMD4(Float(frame.shellConstant(height: lowBase)), Float(frame.shellConstant(height: lowTop)),
+                        Float(frame.shellConstant(height: CloudLayerModel.midBase)),
+                        Float(frame.shellConstant(height: CloudLayerModel.midTop)))
         u.shadowLevels = SIMD4(Self.shadowLevels[0], Self.shadowLevels[1], Self.shadowLevels[2], Self.shadowLevels[3])
         let st = CloudCoverage.standardStatistics
         u.coverage = Self.table(CloudCoverage.standard)
@@ -1283,6 +1292,7 @@ struct CloudUniforms {
     var target = SIMD4<Float>.zero
     var lut = SIMD4<Float>.zero
     var lut2 = SIMD4<Float>.zero
+    var bands = SIMD4<Float>.zero
     var shadow = SIMD4<Float>.zero
     var shadowCenter = SIMD4<Float>.zero
     var shadowU = SIMD4<Float>.zero
@@ -1324,10 +1334,8 @@ struct CloudResolveUniforms {
     /// Added to the low layer's last-frame clip for the mid layer's clouds:
     /// the two winds' drifts apart.
     var driftMid = SIMD4<Float>.zero
-    /// xyz: the camera's up (camera-relative world), w: its height (m).
-    var up = SIMD4<Float>.zero
-    /// x: the height that parts the low layer's clouds from the mid's (m),
-    /// y: the Earth's radius (m).
+    /// z: the most the clouds moved against the camera since last frame
+    /// (m), w: a march texel's angle (rad): the parallax bound.
     var layers = SIMD4<Float>.zero
 }
 

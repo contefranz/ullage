@@ -98,9 +98,9 @@ On the pad the round adds:
   32 clear-air steps stand.** At 32 steps, small cumulus about 25 km from the
   pad came out too faint: the near field's clear-air step there is about
   1.6 km, so jittered rays stepped over 1-2 km clouds; against a 1,024-step
-  render they were 33 % too faint, and still 20 % at 48 steps (main's bias
+  render they were 32 % too faint, and still 20 % at 48 steps (main's bias
   too). A step through a layer's clear air is now at most 512 m, half the
-  shape's finest Worley cell (`CloudSettings.layerStep`): 7 % at 32 steps or
+  shape's finest Worley cell (`CloudSettings.layerStep`): 6 % at 32 steps or
   48 alike (`CloudTemporalRenderTests.testDistantCumulusHoldsAtTheStep`).
   With the cap, 48 steps drew nothing more and cost 0.5 ms more at the pad
   and 1.4 ms more on fresh frames (10× warp, resets), so the cap replaced

@@ -218,7 +218,7 @@ final class CloudRenderTests: XCTestCase {
     /// Before, the far layer drew the cover overhead (0.1 at 1/10). The
     /// march found less, its clear-air steps kilometres long out there; with
     /// its steps through a layer at most 512 m (LR2's `layerStep`) it finds
-    /// the field too (0.76 and 0.98).
+    /// the field too (0.78 and 0.99).
     func testFarLayerHoldsThePadsHorizon() throws {
         for (cover, field) in [(0.1, 0.79), (0.3, 0.99)] {
             let weather = try Self.uniformWeather(low: cover)

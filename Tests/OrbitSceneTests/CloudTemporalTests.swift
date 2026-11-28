@@ -70,6 +70,15 @@ final class CloudTemporalTests: XCTestCase {
         }
     }
 
+    /// The four texels of a 2 × 2 block, marched at one lattice place and
+    /// march on the checkerboard's four frames, take jitters a quarter apart.
+    func testBlockJittersAreStratified() {
+        let j = (0..<4).map { CloudTemporal.jitter(thread: 7, 3, marchIndex: 10, phase: $0) }.sorted()
+        for (a, b) in zip(j, j.dropFirst()) { XCTAssertEqual(b - a, 0.25, accuracy: 1e-12) }
+        XCTAssertEqual(CloudTemporal.samples(depthW: 16 + 7.5), 7.5)
+        XCTAssertEqual(CloudTemporal.samples(depthW: 3), 3)
+    }
+
     func testYCoCgRoundTripAndBox() {
         let c = [3.0, 1.5, 0.25, 0.8]
         let back = CloudTemporal.rgb(CloudTemporal.ycocg(c))
