@@ -207,7 +207,10 @@ final class TrailChainTests: XCTestCase {
     ///   column is R less about σ² f′ τ′/τ, f′ = 1/2w) the rest.
     /// - As PR1's puffs were held: P2's faded field and the trail over P2's
     ///   unfaded field, across the window, within 0.85 to 1.15 at every
-    ///   time and phase (0.913 at worst, T+15 s).
+    ///   time and phase; with the trail holding a share s of the exhaust
+    ///   (`Node.share`, LR4's ground cloud the rest), over P2's unfaded
+    ///   field faded to (1 − R) + s R. Where the trail holds under 5 % (the
+    ///   exits below about 600 m) there is no joint to hold.
     /// - Merged for any of the cameras the same: about the joint no node
     ///   fading in is merged, nor a run past its end longer than a third
     ///   of its distance from it (the control, merged as if the joint were
@@ -239,6 +242,17 @@ final class TrailChainTests: XCTestCase {
             XCTAssertEqual(window.lowerBound, head.x - head.window, accuracy: 1e-9)
             XCTAssertEqual(window.upperBound, head.x + head.window, accuracy: 1e-9)
             let joint = cluster.origin + cluster.axis * head.x
+            // The trail's share of the exhaust there (LR4's ground cloud
+            // holding the rest): the column across the window is P2's
+            // faded field and that share of P2's unfaded field faded in.
+            let share = s.framed.last?.share ?? 0
+            guard share >= 0.05 else {
+                if s.phase == 0 {
+                    print(String(format: "TrailChainTests: T+%3.0f s: the trail holds %.3f of the exhaust (the ground cloud the rest): no joint",
+                                 s.t, share))
+                }
+                continue
+            }
             func near(_ media: [GaussianMedium]) -> [GaussianMedium] {
                 media.filter { ($0.centre - joint).length < 3_000 + 3 * max($0.sigma.x, $0.sigma.y, $0.sigma.z) }
             }
@@ -306,7 +320,7 @@ final class TrailChainTests: XCTestCase {
                     worst = max(worst, abs(x.fade + t / x.whole - 1))
                     // Across the window itself, as PR1's puffs were held.
                     if window.contains(x.x) {
-                        let total = x.fade + t / x.unfaded
+                        let total = (x.fade + t / x.unfaded) / (x.fade + share * (1 - x.fade))
                         lowest = min(lowest, total)
                         highest = max(highest, total)
                     }
@@ -314,10 +328,10 @@ final class TrailChainTests: XCTestCase {
                 record(s.t, label, worst: worst, lowest: lowest, highest: highest)
             }
             if s.phase == 0 {
-                let mid = head.x - start, continuity = trail(full, mid) / p2(mid, faded: false)
+                let mid = head.x - start, continuity = trail(full, mid) / (share * p2(mid, faded: false))
                 XCTAssertEqual(continuity, 1, accuracy: 0.1, "T+\(s.t) s")
-                print(String(format: "TrailChainTests: T+%3.0f s: window %.0f-%.0f m; the trail's column at its middle %.3f of P2's",
-                             s.t, window.lowerBound, window.upperBound, continuity))
+                print(String(format: "TrailChainTests: T+%3.0f s: window %.0f-%.0f m, the trail's share %.3f; its column at the middle %.3f of P2's times that",
+                             s.t, window.lowerBound, window.upperBound, share, continuity))
             }
         }
         print("TrailChainTests: the joint across 8 lattice phases: T+, camera, sum within (worst), P2's faded field and the trail over P2's unfaded field across the window (lowest to highest)")
@@ -331,7 +345,9 @@ final class TrailChainTests: XCTestCase {
             XCTAssertGreaterThan(r.lowest, 0.85, "T+\(r.t) s, \(r.camera)")
             XCTAssertLessThan(r.highest, 1.15, "T+\(r.t) s, \(r.camera)")
         }
-        XCTAssertEqual(rows.count, 5 * 10)
+        let times = Set(rows.map(\.t))
+        XCTAssertEqual(rows.count, times.count * 10)
+        XCTAssertTrue(times.isSuperset(of: [30, 60, 75, 120]), "\(times.sorted())")
     }
 
     /// The same column at 1000× warp (frames 16.7 s apart) and rebuilt at

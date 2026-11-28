@@ -21,9 +21,12 @@ import OrbitCore
 /// Each node takes P2's hand-over as it was where the node was laid: the
 /// frame's own near the vehicle, else the model's at the node's height,
 /// airspeed and engines' flows (`ExhaustTrail.modelHead`, in
-/// `ExhaustTrail.modelBin` bins). The exhaust laid below `groundCloudTop`
-/// belongs to LR4's ground cloud (the stabilised cloud of TM X-2935's
-/// accounting), so no node is laid there.
+/// `ExhaustTrail.modelBin` bins). Of the exhaust laid at an instant, the
+/// share the fountain brings back to the pad belongs to LR4's ground cloud
+/// (`PadExhaust.reaching` at the exits' height and the F-1s' flow then, as
+/// `LaunchEffects.sources` takes it: all of it below about 400 m of climb,
+/// none above about 600 m); each node holds the rest (`Node.share`), and
+/// none is laid where that is nothing.
 public final class TrailChain {
     /// The nodes' spacing along the jet at the joint, m.
     public static let spacing = 25.0
@@ -45,10 +48,9 @@ public final class TrailChain {
     /// local, on the coast).
     public static let mixedLayerTop = 1_000.0
     public static let convective = 1.5
-    /// The height above the deck below which LR4's ground cloud holds the
-    /// exhaust (none laid here): LR4 proposes it (TM X-2935's stabilisation
-    /// height, about 2.2 km for Apollo 16); 0 until it does.
-    public static let groundCloudTop = 0.0
+    /// The least share of the exhaust a node is laid with
+    /// (`TrailColumn.Node.share`).
+    public static let leastShare = 1e-3
     /// The height span the air's gradients (N, the shear) are taken over, m.
     public static let gradientSpan = 200.0
     /// The F-1's exit velocity, m/s (`PlumeModel`'s: the nozzle's, whatever
@@ -150,10 +152,15 @@ public final class TrailChain {
             defer { s += step }
             guard s >= 0 else { continue }
             let u = parameter(at: s), p = curve.position(u), t = curve.start + d * u
-            // Above the deck and the ground cloud's top, below the ceiling.
+            // Above the deck, below the ceiling.
             let h = frame.altitude(of: p)
-            guard p.dot(up) > Self.groundCloudTop, h < ExhaustTrail.ceiling else { continue }
-            guard owner.flow(c, t) > 0.005 else { continue }
+            guard p.dot(up) > 0, h < ExhaustTrail.ceiling else { continue }
+            let flow = owner.flow(c, t)
+            guard flow > 0.005 else { continue }
+            // What the ground cloud does not take (`LaunchEffects.sources`).
+            let exits = PadExhaust.exitHeightOnPad + owner.climb(c, t, previous: nil)
+            let share = 1 - PadExhaust.reaching(height: exits, flowFraction: max(flow, 1e-3))
+            guard share >= Self.leastShare else { continue }
             // The path's velocity through the air, from the curve either
             // side: the node's line lies along it, as the wind carries the
             // nodes laid before.
@@ -187,12 +194,13 @@ public final class TrailChain {
             }
             guard let hd = head, let column = hd.column, let jet = hd.jet else { continue }
             step = Self.spacing * airspeed / (airspeed + max(jet.excess, 0))
-            let heat = column.lineDensity * Self.exhaustHeat(ambient: air.temperature, airspeed: airspeed)
+            let heat = share * column.lineDensity * Self.exhaustHeat(ambient: air.temperature, airspeed: airspeed)
                 * (1 - GroundCloud.radiantFraction)
             nodes.append(TrailColumn.Node(
                 laid: t, position: p, tangent: tangent, up: frame.up, wind: wind, spacing: Self.spacing, column: column,
                 coflow: TrailColumn.Coflow(halfWidth: jet.halfWidth, excess: jet.excess, stream: jet.airspeed),
-                heat: heat, air: air, window: 2 * hd.window, acceleration: max(rate, 0), windowColumns: hd.windowColumns))
+                heat: heat, air: air, window: 2 * hd.window, acceleration: max(rate, 0), share: share,
+                windowColumns: hd.windowColumns))
         }
         ahead = s - lengths[m]
         dropFirst(nodes.count - Self.maximumNodes)

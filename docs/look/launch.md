@@ -128,13 +128,18 @@ media above) in R6's volumes layer. PR1's puffs are retired.
   moving vehicle, V(v_e − V/2) per kg with v_e the F-1's exit velocity as
   P2's jet has it, 3,016 m/s; 1.4 MJ/kg of 11.7 at 500 m/s), and less what
   the flames radiate), and the air at its height:
-  N from the sounding's lapse, the wind's shear ∂w/∂z, the mixed layer's top (1 km, w* 1.5 m/s: L, a July
-  morning on the coast). Its hand-over is the frame's within 500 m of the
+  N from the sounding's lapse, the wind's shear ∂w/∂z, the mixed layer's
+  top (1 km, w* 1.5 m/s: L, a July morning on the coast). Its hand-over is the frame's within 500 m of the
   vehicle's height, else the model's (`ExhaustTrail.modelHead`, in 250 m
   bins): the F-1s as the scene gives them, each at its own flow from
   `LaunchEffects.engineCutoffs` (the journal's cutoffs, and any engine the
-  count lost by the release). Nodes are laid above the deck, below 40 km,
-  and live 600 s.
+  count lost by the release). Of the exhaust laid at an instant the
+  ground cloud takes what the fountain brings back to the pad
+  (`PadExhaust.reaching` at the exits' height and the F-1s' flow then, as
+  `LaunchEffects.sources` has it: all of it below about 400 m of climb,
+  none above about 600 m); a node holds the rest, its extinction and heat
+  that share of P2's (`Node.share`), and none is laid where it is under
+  0.1 %. Nodes are laid above the deck, below 40 km, and live 600 s.
 - **A node in its age** (`TrailColumn.Node`), closed form:
   - *coflow:* the jet's half-width and drift as it slows to the air,
     re-derived from `JetPath`'s shear-layer entrainment (held to

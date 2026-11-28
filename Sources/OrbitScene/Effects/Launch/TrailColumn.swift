@@ -378,6 +378,11 @@ public enum TrailColumn {
         /// growing by the coflow (`ownWidth`, `crossSection`); nil to carry
         /// `column` throughout.
         public var windowColumns: (start: PlumeAirflow.Column, end: PlumeAirflow.Column)?
+        /// The share of the exhaust laid with it that the trail holds, 0...1:
+        /// what the fountain does not bring back to the pad
+        /// (`PadExhaust.reaching`, LR4's ground cloud holding the rest). Its
+        /// extinction is P2's column times it (its `heat` is its own already).
+        public var share: Double
         /// The age at which it has crossed the window (s), `fadeIn`, kept.
         public private(set) var crossed = 0.0
         /// The jet's half-width (m) and excess (m/s) laid, and its
@@ -393,7 +398,7 @@ public enum TrailColumn {
 
         public init(laid: Epoch, position: Vec3, tangent: Vec3, up: Vec3, wind: Vec3, spacing: Double,
                     column: PlumeAirflow.Column, coflow: Coflow, heat: Double, air: Air, window: Double,
-                    acceleration: Double = 0,
+                    acceleration: Double = 0, share: Double = 1,
                     windowColumns: (start: PlumeAirflow.Column, end: PlumeAirflow.Column)? = nil) {
             self.laid = laid
             self.position = position
@@ -407,6 +412,7 @@ public enum TrailColumn {
             self.air = air
             self.window = window
             self.acceleration = acceleration
+            self.share = min(max(share, 0), 1)
             self.windowColumns = windowColumns
             let start = coflow.state(age: 0)
             laidHalfWidth = max(start.halfWidth, 1e-9)
@@ -456,7 +462,7 @@ public enum TrailColumn {
         public static func == (a: Node, b: Node) -> Bool {
             a.laid == b.laid && a.position == b.position && a.tangent == b.tangent && a.up == b.up && a.wind == b.wind
                 && a.spacing == b.spacing && a.column == b.column && a.coflow == b.coflow && a.heat == b.heat
-                && a.air == b.air && a.window == b.window && a.acceleration == b.acceleration
+                && a.air == b.air && a.window == b.window && a.acceleration == b.acceleration && a.share == b.share
                 && a.windowColumns?.start == b.windowColumns?.start && a.windowColumns?.end == b.windowColumns?.end
         }
 
@@ -663,8 +669,8 @@ public enum TrailColumn {
         }
 
         /// Its extinction at age `a` unfaded, m²: P2's column per metre over
-        /// what it carries (`carried`).
-        public func extinction(age a: Double) -> Double { crossSection(age: a) * carried(age: a) }
+        /// what it carries (`carried`), times its `share`.
+        public func extinction(age a: Double) -> Double { crossSection(age: a) * carried(age: a) * share }
 
         /// Its cross-section's covariance at age `a` (s), in the plane across
         /// its line (y horizontal, z the rest), m² (`section`).
@@ -732,7 +738,8 @@ public enum TrailColumn {
             let along = a < crossed ? TrailChain.jointAlong : TrailChain.jointAlong * x.spacing / crossedSpacing
             let sigma = Vec3(max(along, 1e-3), max(x.majorSigma, 1e-3), max(x.minorSigma, 1e-3))
             let through = share(travelled(age: a, drift: jet.drift))
-            let cross = crossSection(share: through) * (a < crossed ? x.spacing : crossedSpacing) * (faded ? through : 1)
+            let cross = crossSection(share: through) * (a < crossed ? x.spacing : crossedSpacing) * share
+                * (faded ? through : 1)
             let g = GaussianMedium(centre: centre(age: a, drift: jet.drift, rise: th.rise(age: a)) - origin,
                                    axisU: x.direction, axisV: x.major, sigma: sigma,
                                    peakExtinction: cross / (pow(2 * Double.pi, 1.5) * sigma.x * sigma.y * sigma.z),
