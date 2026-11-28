@@ -39,7 +39,8 @@ import OrbitScene
 /// otherwise; ORBITSIM_LEDGER_OUT=<file> also writes the lines there;
 /// ORBITSIM_LEDGER_FLOWN=<configuration>, ORBITSIM_LEDGER_FLOWN_FRAMES=N and
 /// ORBITSIM_LEDGER_SERIES=1 fly without something, for longer, and print
-/// each flown frame.
+/// each flown frame; ORBITSIM_LEDGER_CLOUD=<CloudSettings JSON> draws other
+/// cloud settings.
 @MainActor
 final class FrameLedgerCostTests: XCTestCase {
     final class Times: @unchecked Sendable {
@@ -118,6 +119,10 @@ final class FrameLedgerCostTests: XCTestCase {
             shot.userTextures = true
             var app = RenderSettings()
             app.planetTile.synchronous = true
+            // ORBITSIM_LEDGER_CLOUD: other CloudSettings (JSON), for A/B runs (LR2).
+            if let json = env["ORBITSIM_LEDGER_CLOUD"] {
+                app.cloud = try JSONDecoder().decode(CloudSettings.self, from: Data(json.utf8))
+            }
 
             func stats(_ values: [Double]) -> (median: Double, p90: Double, max: Double) {
                 let v = values.sorted()
