@@ -142,7 +142,8 @@ public enum PlumeClusters {
     }
 
     /// How far from the pad a cluster's exhaust can reach it, m: past the
-    /// fountain's initial height (`PadExhaust`, about 600 m) with room.
+    /// height where the jets' momentum is spent (`PadExhaust`, about 500 m)
+    /// with room.
     public static let padReach = 2_000.0
 
     /// One cluster of `members`: its frame and its proxy; its merged far

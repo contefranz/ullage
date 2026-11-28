@@ -238,6 +238,17 @@ Approved 2026-11-28; the M2 flight-controls increment (#100-#102) is merged (mai
 8. Plume look: accepted as described; the Burke-Schumann flame sheet later.
 9. "Jet streams": both the trench jets (LR4) and the trail (LR5), which the minimum round covers.
 
+Franz, 2026-11-28, on the coordinator's three recommendations from LR4's
+condensate study: "Yes, all three".
+
+10. Spray drops: the deluge's water atomised into drops of about 100-300 µm, carried in the clouds and evaporating at their own rate, so the near-pad cloud holds liquid water from the start (LR4, `SprayDrops`). Unmixed steam only if the veil needs it.
+11. Humidity: IGRA v2 station 74794's sounding for 16 July 1969, the nearest to 13:32 UTC (14 UTC), replaces the 1983 RRA's July means aloft; the extracted sounding and the script that extracts it are committed (`tools/data/igra2_usm00074794_1969071614.csv`, `tools/extract_igra_sounding.py`).
+12. Soot: low near the pad, where the dense air burns it out (Maloney et al. 2022), more with altitude, where afterburning weakens: one model of the surviving soot against altitude, LR5's (`KeroseneSoot`), which the pad cloud and the trench jets read at their height. P2's value until it lands.
+
+Franz, 2026-11-28, on the spray's faint veil: "Yes, defer it".
+
+13. Unmixed steam: deferred. The sourced spray gives the near-pad cloud a veil, not an opaque one: a chord's depth of 0.13-0.19 through a trench cloud from T+0 to T+22.5 s (about 6 when it is born, 11 m across, at T−2.5 s, thinning to 0.33 by T−1.5 s), and through the deck's cloud 2.8 at T+7 s, falling to 0.9 by T+20 s. Franz decided on the figures before #115's review, about 0.1 and at most 0.6; the review's fixes moved them (the exact evaporation, the clouds keeping their spray, the drops' temperature bracketed below boiling in the hottest gas, the film's properties with Stefan's flow, and the spray's sub-steps). Franz judges it against the pad in the app, with LR4's pass, the white trench jets and the spray, before deciding.
+
 ## 6. Risks and later
 
 - Plumes stay over plan.md's re-baselined 2.1 ms pad line: 3.2-3.4× at the ML base from T+4.9 to about T+7 s (6.8-7.2 ms), and 1.8-3.1× at max-Q and staging (3.8-6.5 ms). R7 must cut them.
@@ -247,6 +258,7 @@ Approved 2026-11-28; the M2 flight-controls increment (#100-#102) is merged (mai
 - LR5's trail is over plan.md's CPU line, ≤ 0.3 ms a frame for all the effects. Its media take 0.70 ms at T+120 s seen side-on (2,335 nodes in 95 media; 0.24 ms at T+75 s). At warp the effects' whole frame takes up to 16.4 ms at 1000× (T+58-75 s, 334 nodes laid, their construction 4.6 ms of it, the rest the hand-over's model per new 250 m bin, the path's integration and the lattice's scans). A rebuild's first frame takes 43-44 ms at T+75 s, and more after T+125 s as the nodes grow. It is late-flight and warp-only, and the GPU frame binds. The fix is a follow-up: the far runs' media from per-run sums cached across frames (their sections change slowly with age); a monotone cursor in `TrailChain.lay`'s `parameter(at:)` instead of its scan from the start; and laying off the main thread.
 - Flagged L inputs: soot yield 0.5 %, 10 µm droplets, radiant fraction 0.25, w* and z_i.
 - Photo fits kept: P2's kerosene soot depth (8 × index) and condensate (3, 0.8), fitted to S68-56050 and S69-39957. The trail inherits them until decision 4. No new fit is added.
+- Unmixed steam (decision 13, deferred): the deluge's steam condensing as it mixes with air before the exhaust's heat reaches it, which would make the near-pad veil opaque. About 3-4 d, two L inputs (how much of the steam stays unmixed, and for how long).
 - Later: MetalFX (plan.md:66), ERA5 water paths, a re-march of the nozzle edges, R7 tiers.
 
 Sources: Schneider & Vos 2015 (https://advances.realtimerendering.com/s2015/), Wolfe et al. 2022 (https://research.nvidia.com/publication/2022-07_spatiotemporal-blue-noise-masks), Kim et al. 2008 (https://www.cs.cornell.edu/~tedkim/wturb), Maloney et al. 2022 (https://repository.library.noaa.gov/view/noaa/53971), TM X-64796 (https://ntrs.nasa.gov/citations/19740005199), IGRA v2 (https://www.ncei.noaa.gov/products/weather-balloon/integrated-global-radiosonde-archive).

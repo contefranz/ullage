@@ -48,11 +48,11 @@ final class GroundCloudFieldTests: XCTestCase {
         GroundCloudField(c, at: zero + range, air: air, deckHeight: deck, handover: handover)
     }
 
-    /// GroundCloud's totals: exhaust, water (boiled and the exhaust's),
-    /// smoke, soot and heat.
+    /// GroundCloud's totals: exhaust, water (boiled and evaporated), smoke,
+    /// soot, heat and spray.
     static func totals(_ c: GroundCloud, field f: GroundCloudField)
-        -> (exhaust: Double, water: Double, smoke: Double, soot: Double, heat: Double) {
-        var t = (0.0, 0.0, 0.0, 0.0, 0.0)
+        -> (exhaust: Double, water: Double, smoke: Double, soot: Double, heat: Double, spray: Double) {
+        var t = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
         for l in c.state(at: f.epoch).lobes {
             let a = f.ambient(height: l.centre.z)
             t.0 += l.exhaust
@@ -60,6 +60,7 @@ final class GroundCloudFieldTests: XCTestCase {
             t.2 += l.smoke
             t.3 += l.soot
             t.4 += l.heat(density: a.rho, ambient: a.temperature)
+            t.5 += l.spray
         }
         return t
     }
@@ -128,7 +129,8 @@ final class GroundCloudFieldTests: XCTestCase {
         return sum * dr * (2 * .pi / Double(nphi)) * dz
     }
 
-    // The field carries GroundCloud's exhaust, water, smoke, soot and heat:
+    // The field carries GroundCloud's exhaust, water, smoke, soot, heat and
+    // spray:
     // its primitives' contents (and what P2 draws) add up to the clouds',
     // and each primitive's shape integrates to one over the space it fills
     // (its image in the ground folded back), so the medium holds them
@@ -141,7 +143,7 @@ final class GroundCloudFieldTests: XCTestCase {
             let want = Self.totals(c, field: f), got = f.totals
             for (name, a, b) in [("exhaust", got.exhaust, want.exhaust), ("water", got.water, want.water),
                                  ("smoke", got.smoke, want.smoke), ("soot", got.soot, want.soot),
-                                 ("heat", got.heat, want.heat)] {
+                                 ("heat", got.heat, want.heat), ("spray", got.spray, want.spray)] {
                 XCTAssertEqual(a, b, accuracy: 1e-9 * max(abs(b), 1), "T\(t) s: \(name)")
             }
             // Integrated over space, as the renderer meets them.
@@ -153,8 +155,8 @@ final class GroundCloudFieldTests: XCTestCase {
                 integrated.soot += p.soot * i
                 integrated.heat += p.heat * i
             }
-            XCTAssertEqual(integrated.source, want.exhaust + want.water + want.smoke,
-                           accuracy: 0.01 * (want.exhaust + want.water + want.smoke), "T\(t) s")
+            let all = want.exhaust + want.water + want.smoke + want.spray
+            XCTAssertEqual(integrated.source, all, accuracy: 0.01 * all, "T\(t) s")
             XCTAssertEqual(integrated.soot, want.soot, accuracy: 0.01 * want.soot, "T\(t) s")
             XCTAssertEqual(integrated.heat, want.heat, accuracy: 0.01 * abs(want.heat), "T\(t) s")
         }
@@ -298,6 +300,50 @@ final class GroundCloudFieldTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(least.soot, GroundCloudField.headShare - 1e-9)
     }
 
+    // A trench jet is drawn at its steady density, (1 + λ²) x / (7 √M) per
+    // kg/s, out to where its head begins: near the exits, where the flow has
+    // been steady for seconds, its exhaust per metre is the steady jet's to
+    // 1e-9. While its head binds, the jet holds half its lobe's exhaust and
+    // ends short of its front: no nearer than steady full flow puts it (0.64
+    // of the front far from the exits, about 0.7 with the exits' 68.6 m and
+    // the taper), further as the climb cuts the trench's flow.
+    func testTrenchJetsAreSteadyBehindTheirHeads() {
+        var c = GroundCloud(origin: Self.start)
+        var t = -2.0
+        var ends: [Double] = []
+        var checked = 0
+        while t <= 8 {
+            c.advance(to: Self.zero + t, sources: { Self.sources(at: $0, zero: Self.zero) }, air: Self.air,
+                      deckHeight: Self.deck, siteFromEastNorth: { e, n in Vec3(n, -e, 0) })
+            let f = Self.field(c, at: t)
+            for side in [1.0, -1.0] {
+                let lobe = c.lobes.first { $0.kind == .trench(side) }!
+                guard let jet = f.primitives.first(where: { $0.shape == .roundJet && $0.lobe == .trench(side) })
+                else { continue }
+                let lambda = GroundCloudField.concentrationSpread
+                let k = (1 + lambda * lambda) / (GroundCloud.jetVelocity * lobe.feed.momentum.squareRoot())
+                let x = jet.start + 0.1 * (jet.end - jet.start)
+                let drawn = jet.exhaust * jet.norm * jet.along(x), steady = lobe.feed.exhaust * k * x
+                XCTAssertEqual(drawn, steady, accuracy: 1e-9 * steady, "T+\(t) s")
+                XCTAssertLessThanOrEqual(jet.end, lobe.front)
+                if jet.end < lobe.front {
+                    ends.append(jet.end / lobe.front)
+                    let all = f.primitives.filter { $0.lobe == .trench(side) }.reduce(0) { $0 + $1.exhaust }
+                    XCTAssertEqual(jet.exhaust, (1 - GroundCloudField.headShare) * all, accuracy: 1e-6 * all,
+                                   "T+\(t) s: the head binds")
+                }
+                checked += 1
+            }
+            t += 0.25
+        }
+        XCTAssertGreaterThan(checked, 60)
+        let least = ends.min() ?? 1, most = ends.max() ?? 1
+        print(String(format: "the trench jets' heads bind %d times; their ends at %.2f-%.2f of their fronts",
+                     ends.count, least, most))
+        XCTAssertGreaterThan(ends.count, 20)
+        XCTAssertGreaterThan(least, 0.64)
+    }
+
     // The start smoke is taken into the trench's clouds smoothly as their
     // jets run (`sweptBy`): across the first ignition no primitive's soot
     // changes by more than a twentieth of the start smoke's from one grid
@@ -387,10 +433,13 @@ final class GroundCloudFieldTests: XCTestCase {
     // AS-506 (its Table 1, tools/data/tmx64796_table1_saturn.csv): 29.4 °C
     // and 73 % at 10.203 N/cm², a mixing ratio of 18.8 g/kg and a dew point
     // of 24.0 °C. Lifted, it saturates at about 0.7 km: the base FER-506's
-    // Appendix A gives the launch's 1/10 cumulus. Aloft it is the 1983 Cape
-    // RRA's July means (12-18Z): 72.4 % at 1 km, 65.1 % at 2 km, 57.5 % at
-    // 3 km (the relative humidity of its mean temperature and vapour pressure).
-    func testHumidityIsTMX64796sAndTheRRAs() throws {
+    // Appendix A gives the launch's 1/10 cumulus. Aloft it is the day's Cape
+    // Kennedy sounding, 14 UTC (IGRA v2, tools/data/igra2_usm00074794_1969071614.csv):
+    // 73 % at 1000 hPa, 66 % at 850 hPa, 33 % at 500 hPa, its mandatory
+    // levels only, 700 hPa's humidity missing and interpolated in
+    // log-pressure; the 1983 Cape RRA's July means (72.4 % at 1 km, 65.1 %
+    // at 2 km, 57.5 % at 3 km) are kept for comparison.
+    func testHumidityIsTMX64796sAndTheDaysSounding() throws {
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("tools/data/tmx64796_table1_saturn.csv")
         let text = try String(contentsOf: url, encoding: .utf8)
@@ -410,11 +459,35 @@ final class GroundCloudFieldTests: XCTestCase {
         XCTAssertEqual(lo - 273.15, 24.05, accuracy: 0.05)
         let base = h.condensationLevel(Self.air, surfaceHeight: Self.deck)
         XCTAssertEqual(base, 700, accuracy: 100, "FER-506: the cumulus's base at 0.7 km")
-        // Aloft: the RRA's means, and the field's air.
-        for (z, rh) in [(1_000.0, 0.724), (2_000, 0.651), (3_000, 0.575)] {
-            XCTAssertEqual(h.relativeHumidity(height: z), rh, accuracy: 0.001, "\(z) m")
+        // Aloft: the sounding as the CSV holds it, every level to 200 hPa.
+        let sounding = try String(contentsOf: url.deletingLastPathComponent()
+            .appendingPathComponent("igra2_usm00074794_1969071614.csv"), encoding: .utf8)
+        let levels = sounding.split(separator: "\n").filter { !$0.hasPrefix("#") && !$0.hasPrefix("type") }
+            .map { $0.split(separator: ",", omittingEmptySubsequences: false).map(String.init) }
+        XCTAssertEqual(levels.count, 17)
+        for (level, row) in zip(LaunchHumidity.sounding14Z, levels) {
+            XCTAssertEqual(level.pressure, Double(row[1])!)
+            XCTAssertEqual(level.height, Double(row[3])!)
+            XCTAssertEqual(level.temperature, Double(row[5])!)
+            XCTAssertEqual(level.humidity, Double(row[7]))
         }
-        XCTAssertEqual(h.relativeHumidity(height: 500), 0.5 * (0.73 + h.relativeHumidity(height: 1_000)), accuracy: 1e-12)
+        XCTAssertEqual(LaunchHumidity.sounding14Z.last!.pressure, 20_000, "the last level with a humidity")
+        // Its surface agrees with TM X-64796's.
+        XCTAssertEqual(LaunchHumidity.sounding14Z[0].humidity! / 100, h.relativeHumidity, accuracy: 1e-9)
+        XCTAssertEqual(LaunchHumidity.sounding14Z[0].temperature + 273.15, h.temperature, accuracy: 0.5)
+        for (z, rh) in [(174.0, 0.73), (1_597, 0.66), (5_922, 0.33), (7_622, 0.55), (12_430, 0.36), (20_000, 0.36)] {
+            XCTAssertEqual(h.relativeHumidity(height: z), rh, accuracy: 1e-12, "\(z) m")
+        }
+        // 700 hPa's is missing: interpolated in log-pressure between 850 and
+        // 500 hPa, then linear in height between the levels.
+        let at700 = 0.66 + (0.33 - 0.66) * log(700.0 / 850) / log(500.0 / 850)
+        XCTAssertEqual(at700, 0.539, accuracy: 0.001)
+        XCTAssertEqual(h.relativeHumidity(height: 3_231), at700, accuracy: 1e-12)
+        XCTAssertEqual(h.relativeHumidity(height: 0.5 * (1_597 + 3_231)), 0.5 * (0.66 + at700), accuracy: 1e-12)
+        // The RRA's July means, kept for comparison.
+        for (z, rh) in [(1_000.0, 0.724), (2_000, 0.651), (3_000, 0.575)] {
+            XCTAssertEqual(LaunchHumidity.as506July.relativeHumidity(height: z), rh, accuracy: 0.001, "\(z) m")
+        }
         let f = Self.field(Self.cloud(to: -5), at: -5)
         for z in [0.0, 1_000, 2_000] {
             let a = f.ambient(height: z)
@@ -422,8 +495,10 @@ final class GroundCloudFieldTests: XCTestCase {
                 / MoistAir.saturationPressure(a.temperature)
             XCTAssertEqual(rh, h.relativeHumidity(height: z), accuracy: 1e-6, "\(z) m")
         }
-        print(String(format: "the surface air's condensation level %.0f m; RH 1 km %.1f %%, 2 km %.1f %%", base,
-                     100 * h.relativeHumidity(height: 1_000), 100 * h.relativeHumidity(height: 2_000)))
+        print(String(format: "the surface air's condensation level %.0f m; RH 1 km %.1f %% (July's %.1f %%), 2 km %.1f %% (%.1f %%), 3 km %.1f %% (%.1f %%)",
+                     base, 100 * h.relativeHumidity(height: 1_000), 100 * LaunchHumidity.as506July.relativeHumidity(height: 1_000),
+                     100 * h.relativeHumidity(height: 2_000), 100 * LaunchHumidity.as506July.relativeHumidity(height: 2_000),
+                     100 * h.relativeHumidity(height: 3_000), 100 * LaunchHumidity.as506July.relativeHumidity(height: 3_000)))
     }
 
     // The field at a few moments of AS-506's launch, printed.

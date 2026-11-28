@@ -116,8 +116,9 @@ final class GroundCloudTests: XCTestCase {
     }
 
     // The deck's wall jet carries the heat its cloud gets: the deck share's
-    // once its share of the deck's 50,000 gpm has boiled (with 30 % of the
-    // exhaust on the deck, about 7 % of that heat), and its eddies are that
+    // once its share of the deck's 50,000 gpm has boiled, the half not
+    // atomised into spray (with 30 % of the exhaust on the deck, about 3.5 %
+    // of that heat), and its eddies are that
     // much less hot than they would be dry. From 40 m off the axis (the
     // envelope of a stack some way up), below the 2,000 K cap: nearer, at
     // the ML's opening, the volume is too small for the heat and both are
@@ -134,14 +135,24 @@ final class GroundCloudTests: XCTestCase {
         let d = LaunchEffects.deckJet(dry, from: r0, density: rho, ambient: ambient)
         let left = GroundCloud.fluxes(wet, lobe: .deck, density: rho, ambient: ambient).heat
         let all = GroundCloud.fluxes(dry, lobe: .deck, density: rho, ambient: ambient).heat
-        let boiled = wet.deckWater * wet.deck * (GroundCloud.waterHeat * (373.15 - ambient) + GroundCloud.waterLatent)
+        let boiled = (1 - SprayDrops.atomisedShare) * wet.deckWater * wet.deck
+            * (GroundCloud.waterHeat * (373.15 - ambient) + GroundCloud.waterLatent)
         XCTAssertEqual(all - left, boiled, accuracy: 1e-9 * all)
-        XCTAssertEqual(1 - left / all, 0.07, accuracy: 0.02)
+        XCTAssertEqual(1 - left / all, 0.035, accuracy: 0.01)
         // The excess is the heat over the volume's heat capacity.
         XCTAssertLessThan(d.temperature, 2_000, "below the cap")
         XCTAssertLessThan(w.temperature, d.temperature)
         XCTAssertEqual((w.temperature - ambient) / (d.temperature - ambient), left / all, accuracy: 1e-9)
         XCTAssertEqual(w.speed, d.speed)
+        // The layer GroundCloud's deck lobe is fed by, its speed and volume
+        // (one law for the deck's sprites, its lobe and the medium).
+        let f = GroundCloud.fluxes(wet, lobe: .deck, density: rho, ambient: ambient)
+        XCTAssertEqual(w.speed, GroundCloud.jetSpeed(.deck, momentum: f.momentum, at: r0, exitHeight: wet.exitHeight))
+        XCTAssertEqual(w.speed, GroundCloudField.wallSpeed(momentum: f.momentum, rho: r0,
+                                                           thickness: PadExhaust.wallThickness(rho: r0, height: wet.exitHeight)))
+        let volume = GroundCloud.jetFeed(.deck, momentum: f.momentum, at: r0, exitHeight: wet.exitHeight)
+        XCTAssertEqual(d.temperature - ambient, all / (rho * GroundCloud.airHeat * volume),
+                       accuracy: 1e-9 * d.temperature)
     }
 
     // The state is integrated on a fixed grid from the first start command:
@@ -232,7 +243,74 @@ final class GroundCloudTests: XCTestCase {
         XCTAssertEqual(PadExhaust.penetration(flowFraction: 0.5) / zm, pow(0.5, 0.25), accuracy: 1e-12)
         print(String(format: "fountain: M %.3e m4/s2, F %.3e m4/s3, z_m %.0f m (Seban %.0f m), gone by %.0f m",
                      m, PadExhaust.buoyancyFlux, zm, PadExhaust.penetration(constant: PadExhaust.sebanConstant),
-                     PadExhaust.initialPenetration * zm))
+                     PadExhaust.penetration(constant: PadExhaust.momentumConstant)))
+    }
+
+    // On the way down the jets' buoyancy slows them: a forced fountain's
+    // jet, dM/dz = −F Q / M with Fischer's Q = 0.25 √M z, integrated here by
+    // RK4 in 20,000 steps, against the closed form (1 − (h/z0)²)^⅔, z0 =
+    // √(16/3) M^¾ F^−½. Half the momentum is left at z_m, none from z0
+    // (about 500 m at the rated flow). The deck lobe and the trench's take
+    // what is left.
+    func testFountainSlowsTheJetsOnTheirWayDown() {
+        let air = USStandardAtmosphere1976().state(altitude: 0)
+        for f in [1.0, 0.4] {
+            let m0 = f * LiftoffRise.thrust / air.density, b = f * PadExhaust.buoyancyFlux
+            let z0 = PadExhaust.penetration(flowFraction: f, constant: PadExhaust.momentumConstant)
+            XCTAssertEqual(z0, (16.0 / 3).squareRoot() * pow(m0, 0.75) / b.squareRoot(), accuracy: 1e-9 * z0)
+            func slope(_ z: Double, _ m: Double) -> Double {
+                m > 0 ? -b * GroundCloud.jetVolume * m.squareRoot() * z / m : 0
+            }
+            var m = m0, z = 0.0
+            let dz = 0.999 * z0 / 20_000
+            for i in 1...20_000 {
+                let k1 = slope(z, m), k2 = slope(z + dz / 2, m + dz / 2 * k1)
+                let k3 = slope(z + dz / 2, m + dz / 2 * k2), k4 = slope(z + dz, m + dz * k3)
+                m += dz / 6 * (k1 + 2 * k2 + 2 * k3 + k4)
+                z += dz
+                if i % 4_000 == 0, i < 20_000 {
+                    XCTAssertEqual(PadExhaust.momentumReaching(height: z, flowFraction: f), m / m0, accuracy: 1e-6,
+                                   "f \(f), \(z) m")
+                }
+            }
+        }
+        let zm = PadExhaust.penetration()
+        XCTAssertEqual(PadExhaust.momentumReaching(height: zm), 0.5, accuracy: 0.01)
+        XCTAssertEqual(PadExhaust.momentumReaching(height: 0), 1)
+        XCTAssertEqual(PadExhaust.momentumReaching(height: 500), 0)
+        // The deck lobe's and a trench jet's momentum: what is left of the
+        // cluster's thrust.
+        for h in [20.0, 200, 400] {
+            let s = GroundCloud.Sources(exhaust: LiftoffRise.flow, thrust: LiftoffRise.thrust, trench: 0.4, deck: 0.6,
+                                        trenchWater: 0, deckWater: 0, exitHeight: h)
+            let kept = PadExhaust.momentumReaching(height: h)
+            let deck = GroundCloud.fluxes(s, lobe: .deck, density: air.density, ambient: air.temperature)
+            XCTAssertEqual(deck.momentum, LiftoffRise.thrust * 0.6 / air.density * kept,
+                           accuracy: 1e-9 * deck.momentum)
+            let side = GroundCloud.side(s, density: air.density, ambient: air.temperature)
+            XCTAssertEqual(side.momentum, 0.5 * LiftoffRise.thrust * 0.4 * GroundCloud.deflectorMomentum / air.density * kept,
+                           accuracy: 1e-9 * side.momentum)
+        }
+        // What reaches the pad brings momentum: the reach ends where the
+        // momentum is spent, so wherever the deck has a share its momentum
+        // is positive, at full and at part flow.
+        for f in [1.0, 0.4] {
+            for h in stride(from: 1.0, through: 700, by: 1) {
+                let shares = PadExhaust.shares(exitHeight: h, flowFraction: f)
+                guard shares.deck > 0 else { continue }
+                let s = GroundCloud.Sources(exhaust: f * LiftoffRise.flow, thrust: f * LiftoffRise.thrust,
+                                            trench: shares.trench, deck: shares.deck, trenchWater: 0, deckWater: 0,
+                                            exitHeight: h)
+                XCTAssertGreaterThan(GroundCloud.fluxes(s, lobe: .deck, density: air.density, ambient: air.temperature)
+                                     .momentum, 0, "\(h) m at flow \(f)")
+            }
+            XCTAssertEqual(PadExhaust.reaching(height: PadExhaust.penetration(flowFraction: f,
+                                                                              constant: PadExhaust.momentumConstant),
+                                               flowFraction: f), 0)
+        }
+        print(String(format: "the fountain leaves %.2f of the momentum at 200 m, %.2f at z_m, none from %.0f m",
+                     PadExhaust.momentumReaching(height: 200), PadExhaust.momentumReaching(height: zm),
+                     PadExhaust.penetration(constant: PadExhaust.momentumConstant)))
     }
 
     // Apollo 16's cloud stabilised with its centre line at about 2.2 km by
@@ -244,7 +322,7 @@ final class GroundCloudTests: XCTestCase {
     // AS-506 sounding, which has no such inversion. The model's clouds are
     // about as deep (900 m) and the south trench cloud's top is within 7 %
     // of Fig. 3's from 2 min (48 % above it at 1 min), but their centre
-    // (volume-weighted) at T+2.5 min is 1.5 km, 31 % below Apollo 16's: the
+    // (volume-weighted) at T+2.5 min is 1.5 km, 30 % below Apollo 16's: the
     // model's clouds rise too little, flagged (the check holds it within
     // 35 %, not tuned). They rise on, slowing, not capped.
     func testCloudRisesNearApollo16s() throws {

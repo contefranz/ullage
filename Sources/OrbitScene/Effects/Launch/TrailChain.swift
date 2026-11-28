@@ -25,7 +25,8 @@ import OrbitCore
 /// share the fountain brings back to the pad belongs to LR4's ground cloud
 /// (`PadExhaust.reaching` at the exits' height and the F-1s' flow then, as
 /// `LaunchEffects.sources` takes it: all of it below about 400 m of climb,
-/// none above about 600 m); each node holds the rest (`Node.share`), and
+/// none from about 500 m, where the jets' momentum is spent); each node
+/// holds the rest (`Node.share`), and
 /// none is laid where that is nothing.
 public final class TrailChain {
     /// The nodes' spacing along the jet at the joint, m.

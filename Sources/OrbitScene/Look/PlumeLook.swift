@@ -629,9 +629,9 @@ public enum PlumeLook {
         /// liftoff (S68-56050).
         public static let keroseneCondensate = 3.0, keroseneCondensateAlbedo = 0.8
         /// What was left of the soot once the afterburning flame had burnt
-        /// it, before decision 4 (P2's look; LR4's launch cloud still reads
-        /// it): P2's members now keep `KeroseneSoot.survivingShare` at their
-        /// air's pressure (`PlumeMember.sootSurviving`).
+        /// it before decision 4 (P2's look, L), kept as the reference the
+        /// photo fit implied: P2's members and LR4's launch cloud now keep
+        /// `KeroseneSoot.survivingShare` at their air's pressure.
         public static let burntSoot = 0.25
         /// Alumina's albedo while incandescent (above about 2,000 K).
         public static let hotAluminaAlbedo = 0.5

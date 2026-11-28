@@ -147,7 +147,8 @@ final class LaunchEffectsTests: XCTestCase {
     /// Down the opening while the vehicle stands on the pad; onto the deck
     /// as the jets outgrow it (P2's per-jet geometry); all of it reaching
     /// the pad until the climb nears the jets' fountain penetration (Turner
-    /// 1966: about 760 m at the rated flow), none from its initial height.
+    /// 1966: about 400 m at the rated flow), none from where the jets'
+    /// momentum is spent (about 500 m).
     func testPadExhaustShares() {
         let pad = PadExhaust.shares(exitHeight: PadExhaust.exitHeightOnPad)
         XCTAssertEqual(pad.trench, 1, accuracy: 1e-12)
@@ -170,7 +171,8 @@ final class LaunchEffectsTests: XCTestCase {
         XCTAssertGreaterThan(PadExhaust.shares(exitHeight: 65).deck, 0.2, "the deck takes a share at 65 m")
         let zm = PadExhaust.penetration()
         XCTAssertEqual(PadExhaust.shares(exitHeight: 0.99 * zm).total, 1, accuracy: 1e-12)
-        XCTAssertEqual(PadExhaust.shares(exitHeight: PadExhaust.initialPenetration * zm).total, 0, accuracy: 1e-12)
+        XCTAssertEqual(PadExhaust.shares(exitHeight: PadExhaust.penetration(constant: PadExhaust.momentumConstant)).total, 0,
+                       accuracy: 1e-12)
         XCTAssertEqual(PadExhaust.trenchExits.map(\.direction.x), [1, -1], "north and south")
     }
 

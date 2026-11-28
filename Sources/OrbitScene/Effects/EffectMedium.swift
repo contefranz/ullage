@@ -19,7 +19,8 @@ public struct EffectMedium: Equatable {
     ///  14 source, 15 all its water (the deluge's and the exhaust's), 16
     ///  soot (kg), 17 heat (J),
     ///  18 the air's specific humidity, 19 flux (m⁴/s² a jet's, m⁴/s³ a
-    ///  stem's, m/s a thermal's), 20 the seed's bits, 21-23 reserved.
+    ///  stem's, m/s a thermal's), 20 the seed's bits, 21 its spray (kg),
+    ///  22 the spray's mass extinction (m²/kg), 23 reserved.
     public static let stride = 24
     public static let noGround: Float = -1e30
 
@@ -87,6 +88,8 @@ public struct EffectMedium: Equatable {
         r[18] = Float(p.airHumidity)
         r[19] = Float(p.flux)
         r[20] = Float(bitPattern: p.seed)
+        r[21] = Float(p.spray)
+        r[22] = Float(SprayDrops.massExtinction(diameter: p.sprayDiameter))
         return r
     }
 
