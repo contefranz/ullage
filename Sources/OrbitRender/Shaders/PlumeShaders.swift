@@ -613,10 +613,10 @@ inline float plume_mixedness(const device PlumeMember &m, float x, float r, floa
 }
 
 // One member's field at p, added to s. MODE 2: every fluctuation; 1: only a
-// ballooned plume's billowing boundary (a cluster none of whose members has
-// a mixing jet: the S-IC's retros, the ullage motors); 0: the mean alone (an
-// ice fan, a glow in vacuum). The march's three variants compile the rest
-// out.
+// ballooned kerosene plume's billowing boundary (a cluster none of whose
+// members has a mixing jet: the S-IC's F-1s at burnout); 0: the mean alone
+// (an ice fan, a solid motor's smoke, a glow in vacuum). The march's three
+// variants compile the rest out.
 template <int MODE>
 inline void plume_member_t(thread PlumeSample &s, const device PlumeMember &m, int index, float3 p,
                            constant PlumeFrame &pf, thread PlumeNoiseAt &na, texture3d<float> noise, sampler ns,

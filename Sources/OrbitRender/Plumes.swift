@@ -142,9 +142,10 @@ enum Plumes {
 
     /// Which of the march's variants draws a cluster (`JetFluctuations`):
     /// 2 when a member (its merged far field too) is a jet the air mixes
-    /// with, 1 when the only fluctuation is a smoky ballooned plume's
-    /// billowing boundary (the S-IC's retros, the ullage motors), 0 when
-    /// none can fluctuate (an ice fan, a plume in vacuum, a glow). Each
+    /// with, 1 when the only fluctuation is a ballooned kerosene plume's
+    /// billowing boundary (the S-IC's F-1s at burnout), 0 when none can
+    /// fluctuate (an ice fan, a solid motor's smoke: the retros, the
+    /// ullage motors; a plume in vacuum, a glow). Each
     /// variant is compiled without the others' fluctuations and their
     /// registers.
     static func variant(_ c: PlumeCluster) -> UInt8 {

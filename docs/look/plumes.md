@@ -733,11 +733,12 @@ LEO, for the default physical look.
   - the field's reach is the mean field's 1.55 R, not the old ragged
     boundary's 1.78 R (proxies and rays shorter);
   - three variants of the march, each compiled without the fluctuations
-    its clusters cannot have (`Plumes.variant`): none (an ice fan, a
-    plume in vacuum, a glow), the billows alone (the S-IC's retros and the
-    ullage motors at staging), all of them. A fluctuation compiled in but
-    never run still costs its registers: the S-II's ice paid 0.8 ms for
-    it, and staging 0.4 ms for the heat's light;
+    its clusters cannot have (`Plumes.variant`): none (an ice fan, a solid
+    motor's smoke: the S-IC's retros and the ullage motors at staging; a
+    plume in vacuum, a glow), the billows alone (the S-IC's F-1s at
+    burnout, a ballooned kerosene plume), all of them. A fluctuation
+    compiled in but never run still costs its registers: the S-II's ice
+    paid 0.8 ms for it, and staging 0.4 ms for the heat's light;
   - the shader's E[(n − t)⁺] a polynomial (no exponential), the jet's
     table one float4 a station, the heat's light a channel at a time.
   The core skip alone saves little where the plume is far: its core is a
