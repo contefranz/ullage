@@ -199,16 +199,23 @@ media above) in R6's volumes layer. PR1's puffs are retired.
   apart), unmerged and as merged for cameras side-on at 1 and 2.5 km and
   45° off the axis at 1-3 km ahead and behind (all the same: see Level of
   detail):
-  - P2's 1 − R and the trail's realised weight sum to one within 2.1-6.4 %
-    at T+15 s (a 40 m window), 1.7-5.0 % at 30 s, 1.2-2.4 % at 60 s,
-    0.7-1.5 % at 75 s and 0.25-0.43 % at 120 s: the lattice's phase sets
-    most of what is left (the ramp's corners sampled a spacing apart, of
-    order h²/(σ 2w)), the column falling across a short window (σ² f′
-    τ′/τ) the rest;
+  - P2's 1 − R and the trail's realised weight (its nodes as if each held
+    all of the exhaust) sum to one within 6.8 % at T+19.5 s (a 41 m
+    window), 4.8 % at 30 s, 3.0 % at 60 s, 1.7 % at 75 s and 0.44 % at
+    120 s, the worst over the phases: the lattice's phase sets most of
+    what is left (the ramp's corners sampled a spacing apart, of order
+    h²/(σ 2w)), the column falling across a short window (σ² f′ τ′/τ) the
+    rest;
   - P2's faded field and the trail over P2's unfaded field, across the
     window (as PR1's puffs were held, 0.81 ± 0.07 at T+60 s over eight
-    seeds): 0.913-1.000 at T+15 s, 0.948-1.011 at 30 s, 0.970-1.014 at
-    60 s, 0.981-1.007 at 75 s and 0.996-1.060 at 120 s.
+    seeds), that faded to (1 − R) + s R with s the trail's share there:
+    0.942-0.999 at T+19.5 s (s 0.13-0.16), 0.950-1.010 at 30 s,
+    0.970-1.016 at 60 s, 0.979-1.008 at 75 s and 0.995-1.059 at 120 s.
+  - Before about T+18.9 s there is no joint: the trail holds none of the
+    exhaust while the exits are under the fountain's penetration, about
+    400 m of climb, and all of it once they clear its reach (from about
+    T+21.6 s); the nodes between hold the share the ground cloud's sources
+    leave (`testNodesHoldWhatTheGroundCloudLeaves`, to 1e-9).
 - **Level of detail** (`TrailChain.lod`): runs of nodes, a power of two
   aligned on their serials, are drawn as one Gaussian (their extinction,
   centre, cross covariance with their centres' scatter, albedo and

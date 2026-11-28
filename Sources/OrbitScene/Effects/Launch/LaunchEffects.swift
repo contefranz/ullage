@@ -56,6 +56,10 @@ public final class LaunchEffects: EffectProducer {
     /// trail ends once the S-IC has stopped firing (the spent stage's
     /// present, ballistic state is not the path it laid the trail on).
     private(set) var lastCutoff: EffectEvent?
+    /// The last frame's `sources` at an epoch of its interval, on its
+    /// climb: what reaches the ground, the rest the trail's (tests hold
+    /// each node's `share` to it).
+    private(set) var groundSources: ((Epoch) -> GroundCloud.Sources)?
 
     public init() {}
 
@@ -81,6 +85,7 @@ public final class LaunchEffects: EffectProducer {
 
     public func reset() {
         seen = nil
+        groundSources = nil
         cloud = nil
         pad = nil
         carry = [:]
@@ -290,6 +295,8 @@ public final class LaunchEffects: EffectProducer {
                         vehicle: vehicle, toAnchor: toAnchor, anchor: nil,
                         programStart: LiftoffRise.programStart(release: ignition.record?.plan.controlledRelease),
                         previousClimb: previousClimb)
+        let frameContext = c
+        groundSources = { [unowned self] t in self.sources(frameContext, t, previousClimb: previousClimb) }
         if open, now - windowStart < Self.cloudWindow + ParticleLifetimes.groundCloud.upperBound {
             if now - windowStart < Self.padWindow + ParticleLifetimes.padExhaust.upperBound {
                 ignitionFlashes(&c, m)
@@ -386,7 +393,9 @@ public final class LaunchEffects: EffectProducer {
     /// at most this frame's climb while the S-IC fires. Once it has stopped
     /// the vehicle is the spent stage, coasting on far downrange and falling
     /// back (its site height under 600 m by about T+450 s), which bounds
-    /// nothing the S-IC laid.
+    /// nothing the S-IC laid: the climb is held from its last cutoff (the
+    /// journal's; without one, short of the free rise's burnout m0/ṁ, about
+    /// 220 s, past which its logarithm is undefined).
     func climb(_ c: Context, _ t: Epoch, previous: Double?) -> Double {
         guard t > c.firstMotion else { return 0 }
         let now = c.vehicle.climb
@@ -399,8 +408,10 @@ public final class LaunchEffects: EffectProducer {
             let u = tau / max(d, 1e-9)
             return now * u * u
         }
-        let rise = LiftoffRise.rise(after: tau, release: c.release)
-        return c.vehicle.flow > 0.05 ? min(now, rise) : rise
+        guard c.vehicle.flow <= 0.05 else { return min(now, LiftoffRise.rise(after: tau, release: c.release)) }
+        let burnout = 0.99 * LiftoffRise.mass / LiftoffRise.flow
+        let burnt = min(lastCutoff.map { $0.epoch - c.firstMotion } ?? burnout, burnout)
+        return LiftoffRise.rise(after: min(tau, burnt), release: c.release)
     }
 
     /// Emits the particles a source gives over `start`...`end` (by default

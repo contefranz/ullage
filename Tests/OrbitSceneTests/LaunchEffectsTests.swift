@@ -47,8 +47,9 @@ final class LaunchEffectsTests: XCTestCase {
         let session: EffectSession
         var realTime = 0.0
         var outputs: [EffectFrameOutput] = []
-        /// Each output's epoch.
+        /// Each output's epoch, and how long its effects' frame took (s).
         var epochs: [Epoch] = []
+        var frameTimes: [Double] = []
         var scene: RenderScene?
 
         init(_ sim: Simulation, _ camera: OrbitCamera) {
@@ -64,7 +65,9 @@ final class LaunchEffectsTests: XCTestCase {
             let scene = extractor.extract(sim: sim, camera: camera, viewport: LaunchEffectsTests.viewport,
                                           realTime: realTime)
             self.scene = scene
+            let started = ProcessInfo.processInfo.systemUptime
             let out = session.frame(scene, settings: ParticleSettings())
+            frameTimes.append(ProcessInfo.processInfo.systemUptime - started)
             outputs.append(out)
             epochs.append(sim.time)
             return out
@@ -520,6 +523,16 @@ final class LaunchEffectsTests: XCTestCase {
                 print(String(format: "LaunchEffectsTests: ground cloud at %@: frames %.0f t of exhaust, rebuilt %.0f t",
                              label, framedExhaust / 1_000, rebuiltExhaust / 1_000))
                 XCTAssertEqual(rebuiltExhaust, framedExhaust, accuracy: 0.05 * framedExhaust, "\(label): the ground cloud's exhaust")
+                // Every lobe finite: the rebuilt climb is held from the last
+                // cutoff, not taken past the free rise's burnout (NaN).
+                for (cloud, which) in [(framedCloud, "frames"), (rebuiltCloud, "rebuilt")] {
+                    for l in cloud.lobes {
+                        let values = [l.front, l.volume, l.momentum, l.buoyancy, l.exhaust, l.water, l.smoke, l.soot, l.air,
+                                      l.vapour, l.start, l.jet.momentum, l.jet.buoyancy, l.centre.x, l.centre.y, l.centre.z,
+                                      l.drift.x, l.drift.y, l.drift.z, l.velocity.x, l.velocity.y, l.velocity.z]
+                        XCTAssertTrue(values.allSatisfy(\.isFinite), "\(label), \(which): a lobe \(l.kind) not finite")
+                    }
+                }
             }
             XCTAssertEqual(Double(again.count), Double(framedTrail.count), accuracy: 0.05 * Double(framedTrail.count), label)
             try compareTrails(framedTrail, again, heights: heights, tolerance: 700, label)
