@@ -68,14 +68,16 @@ public final class PlumeMarchEffect: HalfResEffect {
     public var reconstructedLayers: HalfResLayers { [.volumes] }
 
     public func halfResLayers(in f: FrameContext) -> HalfResLayers {
-        pipelines.count == 3 && system.noise != nil && system.marches(f) ? .volumes : []
+        pipelines.count == 3 && system.noise != nil && system.smokeTable != nil && system.marches(f) ? .volumes : []
     }
 
     public func encodeHalfRes(_ f: FrameContext, _ slots: HalfResSlots, _ enc: MTLRenderCommandEncoder) {
         system.prepare(f)
         let data = system.frame
-        guard pipelines.count == 3, let noise = system.noise, let fallback, !data.marched.isEmpty,
-              let clusters = f.arena.push(data.marched), let members = f.arena.push(data.members) else { return }
+        guard pipelines.count == 3, let noise = system.noise, let smoke = system.smokeTable, let fallback,
+              !data.marched.isEmpty,
+              let clusters = f.arena.push(data.marched), let members = f.arena.push(data.members),
+              let horizontals = f.arena.push(data.horizontals) else { return }
         var u = data.uniforms
         enc.setDepthStencilState(slots.noDepth)
         // Back faces only: each texel once, the camera inside too.
@@ -85,10 +87,12 @@ public final class PlumeMarchEffect: HalfResEffect {
         enc.setFragmentBytes(&u, length: MemoryLayout<PlumeFrameGPU>.stride, index: 0)
         enc.setFragmentBuffer(clusters.buffer, offset: clusters.offset, index: 1)
         enc.setFragmentBuffer(members.buffer, offset: members.offset, index: 2)
+        enc.setFragmentBuffer(horizontals.buffer, offset: horizontals.offset, index: 3)
         enc.setFragmentTexture(noise.texture, index: 0)
         enc.setFragmentSamplerState(noise.sampler, index: 0)
         enc.setFragmentTexture(f.textures[.cloudLayer] ?? fallback, index: 1)
         enc.setFragmentTexture(f.textures[.cloudDepth] ?? fallback, index: 2)
+        enc.setFragmentTexture(smoke, index: 3)
         // Far to near, each run of clusters of one variant by its march.
         func variant(_ i: Int) -> Int { i < data.variants.count ? Int(min(data.variants[i], 2)) : 2 }
         var start = 0
