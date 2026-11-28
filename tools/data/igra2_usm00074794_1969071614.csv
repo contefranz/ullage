@@ -1,0 +1,20 @@
+# IGRA v2 (NOAA NCEI, public domain), station USM00074794, 1969-07-16 14 UTC (release time 9999), 17 levels; tools/extract_igra_sounding.py
+# mandatory levels only; relative humidity missing at 700 hPa, 150 hPa, 100 hPa, 70 hPa, 50 hPa, 30 hPa, 20 hPa, 10 hPa, 7 hPa
+type,pressure_pa,pressure_flag,height_m,height_flag,temperature_c,temperature_flag,relative_humidity_pct,dewpoint_depression_c,wind_direction_deg,wind_speed_ms
+21,102000,B,3,,29.8,B,73.0,,180,1.0
+10,100000,,177,B,27.7,B,73.0,,205,6.0
+10,85000,,1600,B,18.4,B,66.0,,197,5.0
+10,70000,,3234,B,8.1,B,,,203,6.0
+10,50000,,5925,B,-8.6,B,33.0,,219,8.0
+10,40000,,7625,B,-17.9,B,55.0,,246,5.0
+10,30000,,9712,B,-33.2,B,42.0,,306,6.0
+10,25000,,10968,B,-43.1,B,31.0,,295,7.0
+10,20000,,12433,B,-55.7,B,36.0,,302,7.0
+10,15000,,14207,B,-68.3,B,,,295,6.0
+10,10000,,16626,B,-67.8,B,,,103,8.0
+10,7000,,18788,B,-63.8,B,,,88,12.0
+10,5000,,20868,B,-60.6,B,,,94,18.0
+10,3000,,24112,B,-51.4,B,,,99,21.0
+10,2000,,26778,B,-47.0,B,,,73,17.0
+10,1000,,31409,B,-41.4,B,,,107,32.0
+10,700,,33861,B,-34.4,B,,,95,32.0

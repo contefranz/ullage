@@ -34,22 +34,18 @@ public enum LaunchCloudOptics {
     /// light into the forward hemisphere (L).
     public static let sootAsymmetry = 0.4
 
-    /// The soot the F-1's exhaust leaves in the air, kg a kilogram of it:
-    /// P2's, implied by its plume (decision 4 picks the round's value; until
-    /// then P2's): its soot's optical depth across an F-1 exit at the rated
-    /// flow (`PlumeLook.Optics.sootDepth` times the spec's soot index, a fit
-    /// to the flame's opacity, L) over this extinction, the exit's diameter
-    /// and the exit's density at sea level (P1's `PlumeModel`): 0.29 % at
-    /// the exit; what the afterburning flame leaves of it (`burntSoot`, L):
-    /// 0.072 %.
-    public static let sootYield: Double = {
-        let f1 = ApolloExhaust.f1.spec
-        let air = USStandardAtmosphere1976().state(altitude: 0)
-        let exit = PlumeModel.state(f1, flowFraction: 1, ambient: air, streamAlong: 0, streamAcross: 0)
-        let depth = PlumeLook.Optics.sootDepth * f1.sootIndex
-        let atExit = depth / (sootExtinction * exit.exitDensity * 2 * f1.exitRadius)
-        return atExit * PlumeLook.Optics.burntSoot
-    }()
+    /// The soot the F-1's exhaust leaves in the air, kg a kilogram of it
+    /// (decision 12): LR5's one model of the soot the afterburning leaves
+    /// (`KeroseneSoot`), in air of ambient pressure `pressure` (Pa), the
+    /// exit's soot `exit` (the frame's `PlumeSettings.sootExit`): little near
+    /// the pad, where the dense air burns it out (Maloney et al. 2022), more
+    /// with height. 0.0145 % at sea level at its default exit, 2.2 %.
+    public static func sootYield(pressure: Double, exit: Double = KeroseneSoot.exit) -> Double {
+        KeroseneSoot.surviving(pressure: pressure, exit: exit)
+    }
+    /// At the standard sea level's pressure and the default exit: what a
+    /// `GroundCloud.Sources` built without the frame's value carries.
+    public static var seaLevelSootYield: Double { sootYield(pressure: 101_325) }
 
     /// The water the F-1's exhaust brings, kg a kilogram of it: its own
     /// water and what its hydrogen makes burning in the air (CEA's mole
@@ -60,42 +56,50 @@ public enum LaunchCloudOptics {
     // MARK: The medium at a point
 
     /// What the medium holds at a point, kg/m³: the condensed water and the
-    /// soot; and its temperature (K).
+    /// soot; its temperature (K); and the deluge's spray's extinction (1/m,
+    /// `SprayDrops`: large drops out of equilibrium, apart from the
+    /// condensate).
     public struct Content: Equatable {
         public var condensate: Double
         public var soot: Double
         public var temperature: Double
+        public var sprayExtinction: Double
 
-        public init(condensate: Double, soot: Double, temperature: Double) {
+        public init(condensate: Double, soot: Double, temperature: Double, sprayExtinction: Double = 0) {
             self.condensate = condensate
             self.soot = soot
             self.temperature = temperature
+            self.sprayExtinction = sprayExtinction
         }
     }
 
     /// The medium's optics at a point: extinction (1/m), single-scattering
     /// albedo, the asymmetry its diffuse streams scatter with, and the
-    /// droplets' share of the scattering (the rest is soot's: the phase is
-    /// blended by it).
+    /// droplets' and the spray's shares of the scattering (the rest is
+    /// soot's: the phase is blended by them).
     public struct Optics: Equatable {
         public var extinction: Double
         public var albedo: Double
         public var asymmetry: Double
         public var dropletShare: Double
+        public var sprayShare = 0.0
 
         public var absorption: Double { extinction * (1 - albedo) }
         public var scattering: Double { extinction * albedo }
     }
 
-    /// The optics of `c`.
+    /// The optics of `c`: each part's extinction, the albedo their
+    /// extinctions' weighting, the asymmetry their scatterings'.
     public static func optics(_ c: Content) -> Optics {
         let drops = dropletExtinction * max(c.condensate, 0), soot = sootExtinction * max(c.soot, 0)
-        let sigma = drops + soot
+        let spray = max(c.sprayExtinction, 0)
+        let sigma = drops + soot + spray
         guard sigma > 0 else { return Optics(extinction: 0, albedo: 1, asymmetry: 0, dropletShare: 1) }
-        let scattering = drops + sootAlbedo * soot
-        let share = scattering > 0 ? drops / scattering : 1
-        let g = share * dropletAsymmetry + (1 - share) * sootAsymmetry
-        return Optics(extinction: sigma, albedo: scattering / sigma, asymmetry: g, dropletShare: share)
+        let scattering = drops + spray + sootAlbedo * soot
+        let share = scattering > 0 ? drops / scattering : 1, sprayShare = scattering > 0 ? spray / scattering : 0
+        let g = share * dropletAsymmetry + sprayShare * SprayDrops.asymmetry + (1 - share - sprayShare) * sootAsymmetry
+        return Optics(extinction: sigma, albedo: scattering / sigma, asymmetry: g, dropletShare: share,
+                      sprayShare: sprayShare)
     }
 
     // MARK: Phase
@@ -114,9 +118,11 @@ public enum LaunchCloudOptics {
     /// The phase (1/sr) at the cosine of the scattering angle (the view ray
     /// outward from the eye against the direction to the light, as C2's),
     /// for scattering of which `dropletShare` is the droplets'.
-    public static func phase(_ cosTheta: Double, dropletShare: Double) -> Double {
+    /// The spray's large drops by Henyey-Greenstein at their asymmetry.
+    public static func phase(_ cosTheta: Double, dropletShare: Double, sprayShare: Double = 0) -> Double {
         dropletShare * dropletPhase.phase(cosTheta)
-            + (1 - dropletShare) * CloudPhase.henyeyGreenstein(cosTheta, g: sootAsymmetry)
+            + sprayShare * CloudPhase.henyeyGreenstein(cosTheta, g: SprayDrops.asymmetry)
+            + (1 - dropletShare - sprayShare) * CloudPhase.henyeyGreenstein(cosTheta, g: sootAsymmetry)
     }
 
     // MARK: Multiple scattering: the two-stream

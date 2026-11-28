@@ -85,8 +85,8 @@ once none does, until first motion is found.
   nozzle before the chamber lights. It falls into the trench and leaves it
   hot, half up through the ML's opening around the vehicle (a chimney:
   √(g h ΔT/T)), half out of the trench's exits (the split L). Its soot,
-  2 % of the gas (L), at 7.5 m²/g makes it optically thick (about 140
-  across a 3 m eddy). Dark kerosene smoke rising round the base from T−6.4
+  2 % of the gas (L), at the medium's 10 m²/g makes it optically thick
+  (about 190 across a 3 m eddy), at the medium's soot albedo, 0.25. Dark kerosene smoke rising round the base from T−6.4
   s.
 - **Ignition flash** (`LaunchEffects.ignitionFlashes`): at each engine's
   ignition the TEA-TEB igniter burns with the LOX, its boron green (BO₂'s
@@ -137,11 +137,15 @@ replaces the puffs).
   would sum to one for point puffs at a steady airspeed. As drawn they do
   not: each puff's billboard spreads its depth ±R along the axis (R about
   1.3-1.6 w), and the airspeed still rises while the puffs cross. Seen
-  side-on, P2's faded field and the laid puffs together come to 1.006-1.134
-  of P2's unfaded field across the window at T+15 s, 0.988-1.105 at 30 s,
-  0.875-1.098 at 60 s and 0.912-1.073 at 120 s
-  (`ExhaustTrailTests.testJointsAxialProfile`). PR2's Gaussian nodes,
-  fading by the distance each has gone, make it exact.
+  side-on, P2's faded field and the laid puffs together, over P2's unfaded
+  field across the window, judged over 8 seed realisations of the puffs
+  (`ExhaustTrailTests.testJointsAxialProfile`; one seed's extremes move by
+  several per cent with the order of the pad's requests): the lowest value
+  averages 0.983 ± 0.018 at T+15 s, 0.996 ± 0.018 at 30 s, 0.806 ± 0.056
+  at 60 s and 0.938 ± 0.027 at 120 s, the highest 1.07-1.13. At T+60 s the
+  puffs fall 16-19 % short of P2's field at the joint (a stated bound of
+  0.78 on the mean). PR2's Gaussian nodes, fading by the distance each has
+  gone, make it exact (its own test within 1.1 % at T+60 s).
 - **A rebuild** models the column at each piece's height, airspeed and
   flow (`ExhaustTrail.modelColumn`: the F-1s as the scene gives them,
   along their axes in the air there, each at its own flow from
@@ -159,7 +163,11 @@ replaces the puffs).
   jet's 2.6 km/s to the air, so λ grows by u_j/V_air: about 10 at T+60 s.
   Its soot then implies 0.008 % of the exhaust at T+60 s (at 7.5 m²/g),
   where at its exit it is 0.39 %, 0.096 % past the afterburning (the
-  study's "P2's implied 0.07 %" estimated this). PR2's extinction from
+  study's "P2's implied 0.07 %" estimated this). Those take P2's depth as
+  7.5 m²/g of extinction; the launch cloud's optics take Bond and
+  Bergstrom's 7.5 m²/g as absorption, 10 m²/g of extinction at P2's albedo
+  0.25, and read the same depth as 0.29 % and 0.072 %. Decision 12 replaces
+  both with LR5's `KeroseneSoot`. PR2's extinction from
   mass takes λ.
 
 ## The ground cloud (`GroundCloud`)
@@ -178,21 +186,22 @@ and the buoyant cloud each feeds:
 | jets | round momentum jets from the deflector: u = 7.0 √(M/ρ)/x, b = 0.107 x, Q = 0.25 √(M/ρ) x; at the exits (68.6 m) about 270 m/s and 7.3 m in half-width, the trench's own size | Fischer et al. 1979, Table 9.1 | H (the law) |
 | jet front | half the centreline speed (a starting jet) | Turner 1962 | M |
 | runout | 3 jet lengths l_M = (M/ρ)^¾ / F^½ (about 280 m beyond the exits) before buoyancy lifts the jet | a wall jet's lift-off | L |
-| deck | the plume striking the deck turned radial with all its momentum | a jet on a plate, inviscid | M |
+| deck | the plume striking the deck turned radial with all the momentum it brings | a jet on a plate, inviscid | M |
+| the jets' fall (look round 2) | their buoyancy slows them on the way down, a forced fountain's jet: dM/dz = −F Q/M with Fischer's Q = 0.25 √M z, so M(h)/M0 = (1 − (h/z0)²)^⅔, z0 = √(16/3) M^¾ F^−½, about 500 m at the rated flow; 0.89 left at 200 m, half at z_m. The deck lobe and the trench's take what is left (the trench's few metres further down ignored, under 0.5 %) | Fischer et al. 1979; the fountain's fluxes as in the reach | M |
 | the split (look round 2) | P2's per-jet geometry, one model with P2's wall jet: each F-1 jet's cross-section where its axis meets the deck, P1's R(h), against the ML opening's square; the rest goes down the opening. At T+8 s (65 m of climb) a third meets the deck | `PlumeImpingement`, P1 | M |
-| the reach (look round 2) | the jets' penetration as a fountain: z_m = 1.85 M^¾ F^−½ with the physical fluxes (Turner's constant; 2.46 r0 Fr0 with the fluxes per π), M = thrust/ρ, F the jets' own buoyancy flux, GroundCloud's (3.2 × 10⁶ m⁴/s³); all of the exhaust reaches the pad below z_m, none from the fountain's initial height 1.5 z_m, smoothly between. About 400 m at the rated flow, gone by 600 m (Seban et al.'s 2.35 r0 Fr0 for heated air jets aimed down: 381 m). In standard sea-level air, as P2's members see it. It replaces P4's fade of half at 45 m of climb (L) | Turner 1966, J. Fluid Mech. 26, 779, as Cooper and Hunt 2004 and Huang, Burridge and van Reeuwijk 2023 state its fluxes; Seban, Behnia and Abreu 1978 | M (the convention from those) |
-| one model's limit | P4's sources put the cluster on the pad's axis with its jets straight down (a rebuilt history rises straight up); P2's members see the tower-clearance yaw's drift, up to about 7 m by T+8 s, so the split differs while it lasts (T+1 to T+8.75 s) | — | — |
+| the reach (look round 2) | the jets' penetration as a fountain: z_m = 1.85 M^¾ F^−½ with the physical fluxes (Turner's constant; 2.46 r0 Fr0 with the fluxes per π), M = thrust/ρ, F the jets' own buoyancy flux, GroundCloud's (3.2 × 10⁶ m⁴/s³); all of the exhaust reaches the pad below z_m, none from z0 = √(16/3) M^¾ F^−½ (about 1.25 z_m), where the jets' momentum is spent on the way down (the jets' fall, below), smoothly between, so that what reaches the pad always brings momentum (Turner's initial overshoot to about 1.5 z_m left out: L). About 400 m at the rated flow, gone by 500 m (Seban et al.'s 2.35 r0 Fr0 for heated air jets aimed down: 381 m). In standard sea-level air, as P2's members see it. It replaces P4's fade of half at 45 m of climb (L) | Turner 1966, J. Fluid Mech. 26, 779, as Cooper and Hunt 2004 and Huang, Burridge and van Reeuwijk 2023 state its fluxes; Seban, Behnia and Abreu 1978 | M (the convention from those) |
+| one model's limit | P4's sources put the cluster on the pad's axis with its jets straight down (a rebuilt history rises straight up); P2's members see the tower-clearance yaw (1.25° from T1+1 to T1+8.75 s, back to 0 by T1+10 s). During it the jets tilt toward the tower while the vehicle drifts away, so their hit points move only about 3 m by T1+8 s; after it nothing nulls the drift's 2.1 m/s, and they are 10-13 m off by T1+11-12 s. So P2's deck share is up to about 15 % above P4's from T1+7.5 to T1+11 s, the two converging by about T1+12 s as the jets outgrow the opening | the fix-check's replica of AS-506's yaw program | — |
 | clouds | Morton-Taylor-Turner thermals, α 0.25, fed at their jets' ends with the jets' volume and buoyancy, on the launch day's sounding (its stability N² and winds) | MTT 1956 | M |
 
 Plausibility, not a fit (`GroundCloudTests`):
 - the jets 250 m beyond the exits by T+5 s, and the clouds past the tower
   within seconds;
-- at 15 s the cloud is 954 m across (Apollo 16: 750 m);
-- at 30 s it is 1.09 km across (Apollo 10 and 16: 1.2-1.3 km), its top at
+- at 15 s the cloud is 952 m across (Apollo 16: 750 m);
+- at 30 s it is 1.08 km across (Apollo 10 and 16: 1.2-1.3 km), its top at
   0.74 km (Apollo 16's south lobe: 0.5 km);
 - the south trench cloud's top is at 1.18 km at 60 s, 1.76 km at 120 s and
   2.14 km at 180 s (Apollo 16's south plume: 0.8, 1.65 and 2.2 km); the
-  deck's cloud is 1.03 km at 60 s and 2.21 km at 180 s.
+  deck's cloud is 1.05 km at 60 s and 2.21 km at 180 s.
 
 Sources: TM X-2935 Figs. 3 and 4; Apollo 10's plume in CR-61326 (Dumbauld
 et al.'s handbook) Fig. E-9.
@@ -200,11 +209,11 @@ et al.'s handbook) Fig. E-9.
 Apollo 16's cloud stabilised with its centre line at about 2.2 km by
 T+2.5 min, some 800 m deep, under a subsidence inversion at about 2 km (TM
 X-2910). The model's clouds are about as deep, 900 m. Their volume-weighted
-centre at T+2.5 min, though, is 1.5 km, 31 % lower, still rising at
+centre at T+2.5 min, though, is 1.5 km, 30 % lower, still rising at
 5.5 m/s and slowing; AS-506's sounding has no such inversion. That is
 another vehicle (AS-511) and another day (16 April 1972), and the model's
-clouds rise too little. By T+240 s the clouds hold 299 t of exhaust: 155 t
-from the trench, 145 t from the deck. Nothing in the model was adjusted to
+clouds rise too little. By T+240 s the clouds hold 287 t of exhaust: 155 t
+from the trench, 132 t from the deck. Nothing in the model was adjusted to
 these.
 
 **Filling them.** P3's particles are parcels that entrain and drag on their
@@ -221,14 +230,16 @@ density; a hot, light one faster, as a light jet's near field is).
   volume it carries (the trench's and the deck's alike: the heat their
   clouds get, once their water has boiled); as many as fill 30 % of that
   volume (L, the look's density). Their optical depth is the exhaust's soot
-  and water across an eddy at full thrust, about 130.
+  and water across an eddy at full thrust, about 150. The deck's take their
+  speed and volume from GroundCloud's deck lobe, its layer's
+  (`GroundCloud.jetSpeed`, `jetFeed`).
 - The clouds' eddies (`p4 ground cloud`) are born inside the thermals,
   a fifth of their radius, with the cloud's rise and the wind and its
   growth, living 20-32 s; as many as keep 3 × its volume covered (L) while
   the water and soot it carries (the exhaust's 0.34 kg of water a kilogram,
   the boiled deluge, 0.5 % soot: L) hide what is behind, fewer after. A
   stem of eddies rises from each jet's end into its cloud while it is fed.
-  Their albedo is their water's and soot's, 0.72.
+  Their albedo is their water's and soot's, 0.69.
 - The clouds' eddies are born moving with their lobe: placed back along its
   motion by their ages (`sourceVelocity`), nothing added on.
 - A rebuilt history (a snapshot, a reset) integrates the clouds from the
@@ -303,11 +314,20 @@ front.
   out to the front would hold about 1.2 times what has flowed in, so the
   trench's cloud, the starting jet's head, keeps at least half of each
   thing its lobe holds (L, `headShare`), and the jet and stem take at most
-  the rest.
+  the rest. That is the head's length: the jet is drawn at its steady
+  density out to where the exhaust the cloud can give runs out, and the
+  head holds the rest. At steady full flow that is 0.64 of the way to its
+  front far from the exits, about 0.7 with the exits' 68.6 m and its taper
+  (0.69-0.99 from T−2 to T+8 s, further as the climb cuts the trench's
+  flow). Its stem, from there, takes what the cloud has left to give, at
+  most its steady content: none while the head binds.
 
-The share is taken for each thing apart, so that none is driven to nothing
-in the cloud, and the same for a jet and its stem, so the flow is
-continuous from one to the other.
+The share is taken for each thing apart, none richer in the jet and stem
+than the exhaust. With the trench's head share no thing is driven to
+nothing in its cloud; the deck's head share is 0, so a thing that bound
+there would empty the deck's cloud of it (in the runs so far its wall jet
+never binds). The spray is no such thing: the jets carry none, and the
+clouds keep all of it (below).
 
 The deck's wall jet, as far as P2 draws it, is P2's (`inPlume`). So the
 field's totals are the clouds' to rounding, and integrated over space they
@@ -321,21 +341,117 @@ L(T) q_c (`MoistAir.adjust`). Saturation over water is Wagner and Pruss's
 (IAPWS-95 within 0.01 %, H), Murphy and Koop's below the triple point. This
 replaces P4's "all of the water condensed" (L).
 
-**Humidity** (`LaunchHumidity`, decision 6).
+**The spray** (`SprayDrops`, decision 10). Half the deluge's water (L: the
+atomised share, unsourced) is
+atomised into drops that the clouds carry; the rest boils where the
+exhaust strikes it, as far as the heat goes.
+- Their size as atomised is 100 µm in diameter: the S-IC test stand's
+  deluge spray in its pre-firing flow tests at MTF (CR-61357 §XV: "of the
+  order of 100 microns mean diameter", M), taken as their mass-mean (L:
+  the report gives no distribution). The exhaust's impingement makes them
+  smaller, it notes. The
+  Shuttle's atomised fallout drops (TP-2258: 200 µm mode, 300 µm mass
+  mean) bound them above.
+- The atomised share has no source. CR-61357 records that test stand
+  personnel held that part of the water was atomised and did not enter the
+  cloud, and assumes it all vaporised; TP-2258 calls the division "under
+  study". It is the share that reaches the clouds, handed to them as
+  fresh drops where they are fed; the jets carry none, and the drops'
+  passage through them is not modelled (L). In the jets' gas, about
+  1,000 K above the air near the exits, fresh drops would last a few tens
+  of milliseconds, so the share stands for the water atomised where the
+  jets have spent their heat. So the clouds keep all of the spray, and
+  none sits in P2's stretch of the wall jet, which nothing draws
+  (`testCloudsKeepTheirSpray`).
+- They evaporate at each cloud's mean state (its heat over its volume, its
+  vapour against saturation), each drop at its psychrometric temperature,
+  where the heat conducted in balances its evaporation's latent heat,
+  solved exactly (not Rogers and Yau's eq. 7.18, which linearises the
+  saturation curve about the air's temperature: in the clouds' 350-400 K
+  it put the drop at half its depression and its life 1.7-2 times too
+  long). The vapour's driving force is in mass fractions, ρ D_v (Y_s − Y);
+  the vapour densities at the two temperatures would overstate the
+  surface's vapour by T/T_r (1.13 across 40 K), putting the drop 1.8 K too
+  cold and its rate about 5 % high. The root is bracketed below the
+  boiling point, which keeps it off a false root above water's critical
+  point, in the clouds' first seconds after ignition at up to about
+  1,300 K (`testDropStaysBelowBoilingInHotAir`). Stefan's flow is on both
+  the heat and the vapour, (K/c_pv) ln(1 + B_T) = ρ D_v ln(1 + B_M)
+  (Spalding's transfer numbers, as Abramzon and Sirignano 1989 put them),
+  and the film's properties are at the 1/3 rule's temperature and
+  composition (Hubbard, Denny and Mills 1975), M: with the air's own the
+  drops evaporated 1.17 times too fast at 415 K and 2.1-2.5 times at
+  1,000-1,250 K, the clouds' first seconds. The film's conductivity and
+  diffusivity are the air's, extrapolated, the steam's own left out (L);
+  the vapour's specific heat JANAF's. The rate is ventilated as they fall
+  at their terminal speed (Pruppacher and Klett 1997; Gunn and Kinzer
+  1949). The drop sits 1.0-1.15 K below ASHRAE's thermodynamic wet bulb
+  at 70-80 °C, the Lewis number's share: its heat diffuses a little slower
+  than its vapour, which the adiabatic saturation leaves out
+  (`testDropSitsAtItsWetBulb`). What evaporates becomes the cloud's vapour
+  and takes its latent heat from the cloud's buoyancy. A cloud's drops
+  are of every age: their count falls as the oldest are gone, N over a
+  fresh drop's life (a population closure, L). Where a fresh drop lasts
+  less than four of `GroundCloud`'s 50 ms steps, as at 650-1,500 K, the
+  spray takes sub-steps of a quarter of its life with the feed spread
+  across them, within 10 % of a step a hundred times finer
+  (`testSprayStepMatchesAFineStep`); one step thinned too far there,
+  leaving 1.4-33 times too much at 650-1,050 K and none above 1,100 K.
+- Their extinction is geometric, 30 m²/kg at 100 µm; albedo 1, a large
+  drop's asymmetry, 0.87 (Hansen and Travis 1974).
+- They fall at 0.27 m/s, far slower than the clouds rise: no fallout (L).
+
+The check: CR-61357's own reckoning, that at 300 K and 50 % humidity a
+100 µm drop "will evaporate before it falls 3.048 meters". The model's falls
+1.95 m in 14.8 s.
+
+What it shows (`testTheVeil`): in clouds tens of kelvin above the air,
+100 µm drops are gone in two or three seconds. The near-pad clouds hold
+liquid water from the start, as a veil that is faint in the trench's clouds
+and deeper in the deck's:
+- the trench's north cloud is born dense where the exhaust first meets
+  the deluge's water: a chord through it is about 6 deep in spray at
+  T−2.5 s, while it is 11 m across and at 415-520 K, where the drops last
+  half a second or more. As it grows and its gas passes 650 K, where they
+  last 60-280 ms, it thins: 1.0 at T−2 s, 0.33 at T−1.5 s, 0.19 at T+0.
+  From T+0 to T+22.5 s it is 0.13-0.19 deep;
+- the deck's cloud, small while the deck's 50,000 gpm feed it, is 2.8 deep
+  at T+7 s, 2.3 at T+10 s, 1.7 at T+15 s and 0.9 at T+20 s, and holds a
+  veil from T+6 to T+21 s.
+
+The depth goes as the atomised share times the diameter, so an opaque veil
+in the trench's clouds would take the Shuttle's 300 µm drops with all the
+water atomised, or the steam left unmixed with the exhaust's heat (not
+modelled). Before #115's review these were about 0.1 and at most 0.6: the
+deck's spray sat in its wall jet, which drew it thinly, or in P2's stretch,
+which nothing draws, the linearised rate made the drops last longer, and
+above water's critical point a false root evaporated them at once. The
+film's properties and Stefan's flow, then the spray's sub-steps, made
+them deeper again.
+
+**Humidity** (`LaunchHumidity`, decisions 6 and 11).
 - At the surface, TM X-64796's observation for AS-506 (Table 1, seq. 145):
   29.4 °C and 73 % at 10.203 N/cm². That gives 18.8 g/kg and a dew point of
   24.0 °C (M). Lifted, this air saturates at 0.65 km. That matches the
   launch's 1/10 cumulus, whose base FER-506's Appendix A gives at 0.7 km.
-- Aloft, July's means at Cape Canaveral: the 1983 Range Reference
-  Atmosphere for station 74794, 1957-1979, its 12-18Z window (Apollo 11's
-  13:32 UT is inside it), Tables II-7 and III-7. The relative humidity of
-  its means is 72.4 % at 1 km, 65.1 % at 2 km and 57.5 % at 3 km. The 5 km
-  vapour pressure's digit is blurred in the scan, so 5 km is left out.
-- Between those, the humidity is linear in height.
+- Aloft, the day's own sounding: the Cape Kennedy radiosonde of 16 July
+  1969, nominally 14 UTC (its release time not recorded), the nearest of the day's
+  four, from NOAA's IGRA v2 (station USM00074794, H;
+  `tools/data/igra2_usm00074794_1969071614.csv`, `tools/extract_igra_sounding.py`,
+  its source and checksum in `tools/data/README.md`). It holds the mandatory
+  levels only: 73 % at 1000 hPa (177 m), 66 % at 850 hPa (1.6 km) and 33 %
+  at 500 hPa (5.9 km). 700 hPa's humidity (3.2 km) is missing; it is
+  interpolated in log-pressure between 850 and 500 hPa, 53.9 % (L, the
+  method), and the humidity is linear in height between the levels. Its surface, 29.8 °C and 73 % at 1020 hPa, agrees with
+  TM X-64796's.
+- Above 500 hPa the file's 400-200 hPa humidities are used as given (1969's
+  sondes read humidity poorly in the cold; the clouds stop below 3 km);
+  above 200 hPa, where the file has none, 200 hPa's holds (L).
 
-This is a climatology, not the day's profile. Fetching IGRA v2 station
-74794's sounding for 16 July 1969 is a data decision for Franz. FER-506
-gives dew points at the surface only.
+The sounding is a little drier aloft than July's means at Cape Canaveral
+(the 1983 Range Reference Atmosphere, which stood in before it was
+fetched): 68.9 % at 1 km against 72.4 %, 63.0 % at 2 km against 65.1 %,
+55.6 % at 3 km against 57.5 %.
 
 **The look: grey near the pad, condensing aloft.** The model boils all of
 the deluge's water that the exhaust's heat can boil, and that heat is about
@@ -343,18 +459,23 @@ ten times what the water can take. So the mixture is far from saturation:
 about 55-100 K above the air at T+10 s, 15-50 K at T+30 s and 7-12 K at
 T+60 s.
 
-With July's humidity aloft, the clouds hold no condensate for the first
-five minutes; the first appears at a trench cloud's top at about 2.5 km
-(`testCondensateIsTheSaturationAdjustments`). They show their soot: at
-P2's 0.072 %, an optical depth of about 15 through a trench cloud at
-T+5-10 s and a few at T+30 s, a grey smoke.
+With the day's humidity aloft, the clouds hold no condensate for the first
+four and a half minutes: a chord through a cloud first reaches a condensate
+depth of 1 at T+275 s, in the deck's cloud at 2.02 km (in 5 s steps). The
+day's sounding, drier aloft, puts that 25 s later and 60 m higher than
+July's means (T+250 s at 1.95 km). The trench jets' steam is white from
+T+20 s either way (`testCondensateIsTheSaturationAdjustments`). They show their soot: at
+LR5's 0.0145 % near the pad (decision 12), with the start smoke's, an
+optical depth of about 7 through a trench cloud at T+10 s and 3 at T+30 s,
+a grey smoke (about 15 and a few at P2's 0.072 %, before).
 
 **The soot, not only the water, bounds the whiteness.** Even with all of the
 pad's water condensed on 10 µm droplets (the deluge's 58,000 gpm and the
 exhaust's own, 0.62 kg a kilogram of exhaust), a cloud is white (thick-cloud
 reflectance about 0.6, single-scattering albedo 0.99) only with at most
 0.013 % soot (0.008 % in a trench cloud, which gets only the trench's
-8,000 gpm). At P2's 0.072 % it is mid-grey: reflectance about 0.31.
+8,000 gpm). At P2's 0.072 % it was mid-grey: reflectance about 0.31. At
+LR5's 0.0145 % near the pad (decision 12) it is nearly white: about 0.58.
 
 What the sources say of the soot left near the ground:
 - Nothing measures it in an RP-1 ground cloud.
@@ -370,7 +491,11 @@ What the sources say of the soot left near the ground:
   survival (`burntSoot`) has no source. P2's exit with CSVEM's 4 % survival
   would be 0.012 %, white with all the water condensed.
 
-The yield stays P2's until decision 4.
+Decision 12 settles it: the soot is LR5's one model (`KeroseneSoot`), read
+at the deck's pressure with the frame's exit soot (`PlumeSettings.sootExit`,
+so the pad cloud switches with P2's plume and the trail). CSVEM's 2.2 % at
+the exit and its fit carried on down (LR5's), 0.0145 % of the exhaust near
+the pad.
 
 The white part is a trench jet from T+20 s. By then the climb has carried
 most of the jets onto the deck while the trench's water still runs, so the
@@ -420,10 +545,11 @@ white near the pad may be, is Franz's call.
   7.5 m²/g (fresh black carbon's mass absorption cross-section, Bond and
   Bergstrom 2006, M) at P2's single-scattering albedo, 0.25, so its
   extinction is 10 m²/g.
-- The soot yield: P2's implied value until decision 4 picks one. That is its
-  soot depth across an F-1 exit over that extinction, 0.29 %, less what its
-  flame burns (`burntSoot`, L): 0.072 %. Both parts are L: the depth is a
-  fit to the flame's opacity.
+- The soot yield: LR5's `KeroseneSoot` at the deck's pressure and the
+  frame's exit soot (decision 12; `LaunchCloudOptics.sootYield`), 0.0145 %
+  at the default 2.2 % exit. It replaced P2's implied 0.072 % (its depth
+  across an F-1 exit over this extinction, less its flame's `burntSoot`,
+  both L).
 - The phase: C2's approximate Mie at 20 µm, blended with soot's
   Henyey-Greenstein at 0.4 (L).
 - Multiple scattering: a two-stream with absorption, C2's exactly at albedo

@@ -643,11 +643,14 @@ it (`PlumeImpingement`):
   alone.
 - **The seam with the launch track:** this reads the scene's LC-39A site
   and `LC39A`'s opening. Nothing of `Effects/Launch/*` is touched. P4's
-  `PadExhaust` shares its smoke between the deck and the trench by its own
-  model (the five plumes as one envelope, 6.4 m at the exits spreading at
-  10°, against the opening's area), not by these per-jet shares: its deck
-  smoke starts at about 11 m of climb and runs to 400 m, the wall jet
-  from 34 m to its reach (Known limits).
+  `PadExhaust` shares its smoke between the deck and the trench by the same
+  per-jet model since look round 2's LR4 (#106): each jet's disc against
+  the opening's square, as here, with the fountain's reach
+  (`PadExhaust.reaching`: all of the exhaust reaches the pad below about
+  400 m of climb, none from about 500 m). Its sources keep the cluster
+  centred and vertical while these members see the tower-clearance yaw,
+  so the two shares differ by up to about 15 % from T1+7.5 to T1+11 s
+  (Known limits).
 - **Larger plumes.** The far field now spreads as a round jet's half-value
   radius does, 0.094 (Hussein, Capp and George 1994; it was 0.06, L), and
   the flame brush as half the compressible mixing layer's growth: the
@@ -866,10 +869,11 @@ LEO, for the default physical look.
   plume, so it shows mainly at staging. Each other caster's bounding
   sphere, swept from the Sun, added to the interval would bring them back.
 - The launch track's deck smoke (`PadExhaust`) and the wall jet share the
-  flow between the deck and the trench by different models (one envelope
-  against the opening's area; each jet's disc against the opening's
-  square), so the smoke reaches the deck earlier and stays longer than the
-  fire. A shared share function in the seam would join them.
+  flow between the deck and the trench by one model since look round 2's
+  LR4 (#106): each jet's disc against the opening's square, with the
+  fountain's reach (`PadExhaust.reaching`). P4's sources keep the cluster
+  centred and vertical, while P2's members see the tower-clearance yaw's
+  drift, so their shares differ by up to about 15 % from T1+7.5 to T1+11 s.
 - The wall jet spreads on the deck's plane past the deck's edges, and the
   flow down the opening onto the flame deflector is hidden, not modelled
   (P4's smoke leaves the trench).

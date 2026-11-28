@@ -34,9 +34,11 @@ import OrbitCore
 ///   where buoyancy lifts them, `jetRunout` jet lengths l_M = (M/ρ)^¾ / F^½
 ///   (the length over which a buoyant jet forgets its momentum).
 /// - The deck: once the plume outgrows the ML's opening, what strikes the
-///   deck turns into a radial wall jet with all its momentum (a jet on a
-///   plate), from the pad's axis: a third cloud, over the pad, fed as the
-///   vehicle climbs. Its layer is P2's, half-thickness δ = R(h)/2 + 0.087 ρ
+///   deck turns into a radial wall jet with all the momentum it brings (a
+///   jet on a plate), from the pad's axis: a third cloud, over the pad, fed
+///   as the vehicle climbs. The jets' buoyancy slows them on the way down,
+///   a fountain's (`PadExhaust.momentumReaching`): half their momentum is
+///   left from 400 m, none from 500 m. Its layer is P2's, half-thickness δ = R(h)/2 + 0.087 ρ
 ///   (`PadExhaust.wallThickness`), at the speed that keeps its momentum in
 ///   it (`GroundCloudField.wallSpeed`); its front runs at half that speed,
 ///   and its cloud is fed with the layer's own volume flux, 2πρδu0 ∫p.
@@ -48,9 +50,11 @@ import OrbitCore
 ///   on the ground until it lifts: its centre no lower than its radius.
 ///
 /// - What each cloud carries, for its medium (`GroundCloudField`): the
-///   exhaust, the water it boiled, the soot (`LaunchCloudOptics.sootYield`),
+///   exhaust, the water it boiled, the soot (LR5's `KeroseneSoot` at the deck's
+///   pressure, `LaunchCloudOptics.sootYield`),
 ///   the air it entrained and that air's vapour (the launch day's humidity,
-///   `LaunchHumidity`: TM X-64796's surface value, July's RRA aloft), and
+///   `LaunchHumidity`: TM X-64796's surface value, the day's IGRA v2
+///   sounding aloft, decision 11), and
 ///   the jet's fluxes at the last step, so that the medium is built from
 ///   the state alone.
 /// - The F-1s' start (`startSmoke`): from each engine's start command to
@@ -156,10 +160,15 @@ public struct GroundCloud: Equatable {
         /// The exits' height above the deck (site z): the wall jet's
         /// thickness follows the jets' radius there (`PadExhaust.wallThickness`).
         public var exitHeight: Double
+        /// The soot the exhaust leaves where it reaches the pad, kg a
+        /// kilogram of it (`LaunchCloudOptics.sootYield`: LR5's model at the
+        /// deck's pressure, the frame's exit soot).
+        public var soot: Double
 
         public init(exhaust: Double, thrust: Double, trench: Double, deck: Double, trenchWater: Double,
                     deckWater: Double, startSmoke: Double = 0, deckRadius: Double = PadExhaust.openingHalf,
-                    exitHeight: Double = PadExhaust.exitHeightOnPad) {
+                    exitHeight: Double = PadExhaust.exitHeightOnPad,
+                    soot: Double = LaunchCloudOptics.seaLevelSootYield) {
             self.exhaust = exhaust
             self.thrust = thrust
             self.trench = trench
@@ -169,6 +178,7 @@ public struct GroundCloud: Equatable {
             self.startSmoke = startSmoke
             self.deckRadius = deckRadius
             self.exitHeight = exitHeight
+            self.soot = soot
         }
 
         public static let none = Sources(exhaust: 0, thrust: 0, trench: 0, deck: 0, trenchWater: 0, deckWater: 0)
@@ -187,6 +197,10 @@ public struct GroundCloud: Equatable {
         public var smoke = 0.0
         public var soot = 0.0
         public var volume = 0.0
+        /// The deluge's water atomised into drops (`SprayDrops`), kg/s, and
+        /// the drops a second.
+        public var spray = 0.0
+        public var drops = 0.0
         /// The exits' height above the deck then (site z; `Sources.exitHeight`).
         public var exitHeight = PadExhaust.exitHeightOnPad
 
@@ -198,24 +212,30 @@ public struct GroundCloud: Equatable {
     /// One cloud's fluxes from `s`, in air of density `rho` at `ambient` K.
     /// Each trench jet takes half the trench's share and its water; the deck
     /// lobe the deck's share, the plume striking the deck turned into a
-    /// radial wall jet with all its momentum (a jet on a plate, inviscid),
+    /// radial wall jet with all the momentum it brings (a jet on a plate,
+    /// inviscid; what the fountain leaves it, `PadExhaust.momentumReaching`),
     /// and the deck's water in that share. The water boils as far as the
-    /// heat goes. The soot is `LaunchCloudOptics.sootYield` of the exhaust.
+    /// heat goes. The soot is the sources' `soot` of the exhaust.
     /// A start smoke lobe takes its share of the gas generators' gas, hot at
     /// `smokeTemperature` (its heat c_p ΔT above the air's, at the air's
     /// pressure and the air's molar mass: L), with no momentum.
     public static func fluxes(_ s: Sources, lobe: Lobe.Kind, density rho: Double, ambient: Double) -> Flux {
         var f = Flux()
         let (share, water, momentum): (Double, Double, Double)
+        // What the fountain leaves of the jets' momentum where they meet
+        // the deck (the trench's few metres further down ignored: under 0.5 %
+        // while it takes a share worth having).
+        let kept = s.exhaust > 0
+            ? PadExhaust.momentumReaching(height: s.exitHeight, flowFraction: s.exhaust / LiftoffRise.flow) : 0
         switch lobe {
         case .trench:
             share = 0.5 * s.trench
             water = s.trench > 0 ? 0.5 * s.trenchWater : 0
-            momentum = 0.5 * s.thrust * s.trench * deflectorMomentum / rho
+            momentum = 0.5 * s.thrust * s.trench * deflectorMomentum / rho * kept
         case .deck:
             share = s.deck
             water = s.deckWater * min(1, s.deck)
-            momentum = s.thrust * s.deck / rho
+            momentum = s.thrust * s.deck / rho * kept
         case .startSmoke(let outlet):
             let gas = s.startSmoke * (outlet == 0 ? chimneyShare : 0.5 * (1 - chimneyShare))
             guard gas > 0 else { return f }
@@ -231,22 +251,58 @@ public struct GroundCloud: Equatable {
         let exhaust = s.exhaust * share
         let heat = exhaust * exhaustHeat(ambient: ambient) * (1 - radiantFraction)
         let perKg = waterHeat * max(0, 373.15 - ambient) + waterLatent
-        // Either the water takes all the heat, or all the water boils:
+        // Part of the water is atomised into drops the cloud carries; of the
+        // rest, either the water takes all the heat, or all of it boils:
         // explicitly, so that no rounding residue is left as heat.
-        let boiled = heat <= water * perKg ? heat / perKg : water
-        let left = heat <= water * perKg ? 0 : heat - water * perKg
+        let atomised = SprayDrops.atomisedShare * water, boilable = water - atomised
+        let boiled = heat <= boilable * perKg ? heat / perKg : boilable
+        let left = heat <= boilable * perKg ? 0 : heat - boilable * perKg
+        f.spray = atomised
+        f.drops = atomised / SprayDrops.mass(diameter: SprayDrops.diameter)
         f.momentum = momentum
         f.buoyancy = 9.80665 * left / (rho * airHeat * ambient)
         f.heat = left
         f.exhaust = exhaust
         f.water = boiled
-        f.soot = LaunchCloudOptics.sootYield * exhaust
+        f.soot = s.soot * exhaust
         return f
     }
 
     /// A trench jet's fluxes (`fluxes(_:lobe:density:ambient:)`).
     public static func side(_ s: Sources, density rho: Double, ambient: Double) -> Flux {
         fluxes(s, lobe: .trench(1), density: rho, ambient: ambient)
+    }
+
+    /// A lobe's jet's speed `x` m out (from the deflector, or the pad's axis
+    /// for the deck) with kinematic momentum flux `momentum`, the exits
+    /// `exitHeight` m above the deck: a trench's round jet's centreline
+    /// speed; the deck's layer's, the speed that keeps its momentum in it,
+    /// the law the medium's wall jet carries its fluid at
+    /// (`GroundCloudField.wallSpeed`). Its front runs at `jetFront` of it.
+    public static func jetSpeed(_ kind: Lobe.Kind, momentum: Double, at x: Double, exitHeight: Double) -> Double {
+        guard momentum > 0, x > 0 else { return 0 }
+        switch kind {
+        case .deck:
+            return GroundCloudField.wallSpeed(momentum: momentum, rho: x,
+                                              thickness: PadExhaust.wallThickness(rho: x, height: exitHeight))
+        case .trench: return jetVelocity * momentum.squareRoot() / x
+        case .startSmoke: return 0
+        }
+    }
+
+    /// The volume a lobe's jet carries a second `x` m out (`jetSpeed`'s
+    /// terms), m³/s: a trench's round jet Fischer's 0.25 √(M/ρ) x; the deck's
+    /// wall jet its layer's own, 2πρδu0 ∫p.
+    public static func jetFeed(_ kind: Lobe.Kind, momentum: Double, at x: Double, exitHeight: Double) -> Double {
+        guard momentum > 0, x > 0 else { return 0 }
+        switch kind {
+        case .deck:
+            let delta = PadExhaust.wallThickness(rho: x, height: exitHeight)
+            return 2 * .pi * x * delta * GroundCloudField.wallProfileIntegral
+                * GroundCloudField.wallSpeed(momentum: momentum, rho: x, thickness: delta)
+        case .trench: return jetVolume * momentum.squareRoot() * x
+        case .startSmoke: return 0
+        }
     }
 
     // MARK: State
@@ -281,6 +337,10 @@ public struct GroundCloud: Equatable {
         public var soot = 0.0
         public var air = 0.0
         public var vapour = 0.0
+        /// The deluge's spray it carries (`SprayDrops`): kg of liquid water,
+        /// and how many drops.
+        public var spray = 0.0
+        public var drops = 0.0
         /// The jet's last fluxes: its momentum flux and buoyancy flux.
         public var jet: (momentum: Double, buoyancy: Double) = (0, 0)
         /// Everything it was fed at the last step (`fluxes`).
@@ -299,8 +359,10 @@ public struct GroundCloud: Equatable {
         public var rise: Double { volume > 0 ? momentum / volume : 0 }
         /// Its top, m above the deck.
         public var top: Double { centre.z + radius }
+        /// Its spray's mass-mean diameter, m.
+        public var sprayDiameter: Double { SprayDrops.diameter(mass: spray, count: drops) }
         /// What it carries scaled by `k`: its exhaust, water, smoke, soot,
-        /// air, vapour and buoyancy (its shape and motion kept).
+        /// air, vapour, spray and buoyancy (its shape and motion kept).
         public mutating func scale(_ k: Double) {
             exhaust *= k
             water *= k
@@ -308,6 +370,8 @@ public struct GroundCloud: Equatable {
             soot *= k
             air *= k
             vapour *= k
+            spray *= k
+            drops *= k
             buoyancy *= k
         }
 
@@ -321,7 +385,8 @@ public struct GroundCloud: Equatable {
             a.kind == b.kind && a.front == b.front && a.centre == b.centre && a.volume == b.volume
                 && a.momentum == b.momentum && a.buoyancy == b.buoyancy && a.exhaust == b.exhaust
                 && a.water == b.water && a.smoke == b.smoke && a.soot == b.soot && a.air == b.air
-                && a.vapour == b.vapour && a.jet.momentum == b.jet.momentum && a.jet.buoyancy == b.jet.buoyancy
+                && a.vapour == b.vapour && a.spray == b.spray && a.drops == b.drops
+                && a.jet.momentum == b.jet.momentum && a.jet.buoyancy == b.jet.buoyancy
                 && a.feed == b.feed && a.start == b.start && a.drift == b.drift && a.velocity == b.velocity
         }
     }
@@ -414,13 +479,7 @@ public struct GroundCloud: Equatable {
             let start = l.kind == .deck ? PadExhaust.openingHalf : Self.exitDistance
             let end = max(start, min(runout, 1e5))
             if m > 0, l.front < end {
-                // The deck's front at the speed of its own layer, the law the
-                // medium's wall jet carries its fluid at (`GroundCloudField`);
-                // a trench jet's at its round jet's.
-                let speed = l.kind == .deck
-                    ? GroundCloudField.wallSpeed(momentum: f.momentum, rho: l.front,
-                                                 thickness: PadExhaust.wallThickness(rho: l.front, height: s.exitHeight))
-                    : Self.jetVelocity * m / l.front
+                let speed = Self.jetSpeed(l.kind, momentum: f.momentum, at: l.front, exitHeight: s.exitHeight)
                 l.front = min(end, l.front + Self.jetFront * speed * h)
             }
             switch l.kind {
@@ -429,18 +488,7 @@ public struct GroundCloud: Equatable {
             case .startSmoke: l.start = 0
             }
             // The cloud, fed at the jet's end with the jet's volume flux.
-            // The trench's round jet brings Fischer's 0.25 √(M/ρ) x of volume;
-            // the deck's wall jet its layer's own, 2πρδu0 ∫p.
-            let feed: Double
-            if m <= 0 {
-                feed = 0
-            } else if l.kind == .deck {
-                let delta = PadExhaust.wallThickness(rho: l.front, height: s.exitHeight)
-                feed = 2 * .pi * l.front * delta * GroundCloudField.wallProfileIntegral
-                    * GroundCloudField.wallSpeed(momentum: f.momentum, rho: l.front, thickness: delta)
-            } else {
-                feed = Self.jetVolume * m * l.front
-            }
+            let feed = Self.jetFeed(l.kind, momentum: f.momentum, at: l.front, exitHeight: s.exitHeight)
             let air = Self.air(profile, at: l.centre.z, deckHeight: deckHeight, wind: wind)
             let r = l.radius, w = l.rise
             let entrained = 4 * .pi * r * r * alpha * abs(w)
@@ -451,6 +499,29 @@ public struct GroundCloud: Equatable {
             l.water += f.water * h
             l.smoke += f.smoke * h
             l.soot += f.soot * h
+            // Its spray is fed, and evaporates (or grows) at the cloud's mean
+            // state: its heat over its volume above the air, its vapour (the
+            // boiled water, the exhaust's own, its air's) against saturation
+            // there (`SprayDrops.advance`, the drops of every age, in
+            // sub-steps where they last less than the step). What
+            // evaporates is its water's; the heat it takes, its buoyancy's.
+            if l.volume > 0, l.spray > 0 || f.spray > 0 {
+                let a = Self.air(profile, at: l.centre.z, deckHeight: deckHeight, wind: wind)
+                let t = a.temperature + l.heat(density: a.rho, ambient: a.temperature)
+                    / (a.rho * GroundCloud.airHeat * l.volume)
+                let vapour = (l.water + LaunchCloudOptics.exhaustWater * l.exhaust + l.vapour) / l.volume
+                let s = vapour * SprayDrops.vapourConstant * t / MoistAir.saturationPressure(t)
+                let before = l.spray + f.spray * h
+                (l.spray, l.drops) = SprayDrops.advance(mass: l.spray, count: l.drops, feedMass: f.spray,
+                                                        feedCount: f.drops, temperature: t, pressure: a.pressure,
+                                                        saturation: s, time: h)
+                let gone = before - l.spray
+                l.water += gone
+                l.buoyancy -= 9.80665 * MoistAir.latentHeat(t) * gone / (a.rho * GroundCloud.airHeat * a.temperature)
+            } else {
+                l.spray += f.spray * h
+                l.drops += f.drops * h
+            }
             // The air it takes in, and its vapour: round it at its height, and
             // at the ground where the jet entrains it.
             let q = vapour.specificHumidity(height: l.centre.z, temperature: air.temperature, pressure: air.pressure)

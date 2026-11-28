@@ -86,26 +86,33 @@ public enum MoistAir {
 
 // MARK: - The launch day's humidity
 
-/// The water vapour in the air round the pad (look round 2, decision 6),
-/// until a measured dew-point profile for 16 July 1969 is chosen (IGRA v2
-/// station 74794 has soundings for 1950-2026; FER-506's Appendix A gives
-/// dew points at the surface only: Franz decides on data):
+/// The water vapour in the air round the pad (look round 2, decisions 6
+/// and 11):
 /// - **The surface** is the launch's own observation: NASA TM X-64796
 ///   Table 1, AS-506's row (seq. 145, 13:32 UT, LC-39A): 10.203 N/cm²,
 ///   29.4 °C, 73 % relative humidity (tools/data/tmx64796_table1_saturn.csv,
 ///   M as the row is graded): a mixing ratio of 18.8 g/kg, dew point
 ///   24.0 °C. Lifted, that air saturates at about 0.7 km, the base FER-506
 ///   (Appendix A) gives the launch's 1/10 cumulus.
-/// - **Aloft** it is July's at Cape Canaveral: the 1983 Range Reference
-///   Atmosphere's means for station 74794 over 1957-1979, its 12-18Z window
-///   (Apollo 11's 13:32 UT within it), Table II-7's temperature and Table
-///   III-7's vapour pressure every kilometre (NASA, NTRS 19830021664, H for
-///   the tables, L for the day): the relative humidity of the means, 72 %
-///   at 1 km, 65 % at 2 km, 58 % at 3 km. The 5 km vapour pressure's digit
-///   is blurred in the scan and is left out (4 to 6 km interpolated).
-/// - **Between** the relative humidity is linear in height; above 6 km
-///   it holds 6 km's. The sounding (`AirProfile`) gives the temperature
-///   and pressure everywhere.
+/// - **Aloft** it is the day's: the Cape Kennedy radiosonde of 16 July 1969,
+///   nominally 14 UTC (its release time is not recorded), the nearest of
+///   the day's four (00, 06, 14 and 20 UTC) to the 13:32 UTC launch, from
+///   NOAA's IGRA 2.2 (station USM00074794, H:
+///   tools/data/igra2_usm00074794_1969071614.csv, `tools/extract_igra_sounding.py`).
+///   Its mandatory levels only: 73 % at 1000 hPa (177 m), 66 % at 850 hPa
+///   (1.6 km), 33 % at 500 hPa (5.9 km), and 55, 42, 31 and 36 % at 400,
+///   300, 250 and 200 hPa (7.6-12.4 km); 700 hPa's (3.2 km) is missing,
+///   and is interpolated in log-pressure between 850 and 500 hPa, 53.9 % (L,
+///   the method). Its surface, 29.8 °C and 73 % at 1020 hPa,
+///   agrees with TM X-64796's. The levels' geopotential heights above the
+///   station's 3 m stand for heights above the deck.
+/// - **Between** levels the relative humidity is linear in height; above
+///   200 hPa, where the file has none, it holds 200 hPa's (L). The levels
+///   above 500 hPa are used as given, though 1969's sondes read humidity
+///   poorly in the cold (the clouds stop below 3 km). The sounding
+///   (`AirProfile`) gives the temperature and pressure everywhere.
+/// - The 1983 Range Reference Atmosphere's July means (`rraJuly`), which
+///   stood in for the day before it was fetched, are kept for comparison.
 public struct LaunchHumidity: Equatable {
     /// The surface observation: K, 0-1, Pa.
     public var temperature: Double
@@ -116,7 +123,7 @@ public struct LaunchHumidity: Equatable {
     public var aloft: [(height: Double, humidity: Double)]
 
     public init(temperature: Double, relativeHumidity: Double, pressure: Double,
-                aloft: [(height: Double, humidity: Double)] = LaunchHumidity.julyAloft) {
+                aloft: [(height: Double, humidity: Double)] = LaunchHumidity.soundingAloft) {
         self.temperature = temperature
         self.relativeHumidity = relativeHumidity
         self.pressure = pressure
@@ -128,9 +135,38 @@ public struct LaunchHumidity: Equatable {
             && a.aloft.map(\.height) == b.aloft.map(\.height) && a.aloft.map(\.humidity) == b.aloft.map(\.humidity)
     }
 
+    /// The Cape Kennedy sounding of 16 July 1969, 14 UTC (IGRA 2.2,
+    /// USM00074794), its levels to 200 hPa, the last with a humidity:
+    /// pressure (Pa), geopotential
+    /// height (m above sea level), temperature (°C) and relative humidity
+    /// (%, nil where missing).
+    public static let sounding14Z: [(pressure: Double, height: Double, temperature: Double, humidity: Double?)] = [
+        (102_000, 3, 29.8, 73), (100_000, 177, 27.7, 73), (85_000, 1_600, 18.4, 66), (70_000, 3_234, 8.1, nil),
+        (50_000, 5_925, -8.6, 33), (40_000, 7_625, -17.9, 55), (30_000, 9_712, -33.2, 42), (25_000, 10_968, -43.1, 31),
+        (20_000, 12_433, -55.7, 36),
+    ]
+    /// The station's height above sea level, m.
+    public static let soundingStation = 3.0
+    /// Its levels above the surface, as heights above the deck (above the
+    /// station) and 0-1: those with a humidity, and a missing one
+    /// interpolated in log-pressure between the nearest levels that have
+    /// one (700 hPa's between 850 and 500 hPa: 53.9 %; L, the method).
+    public static let soundingAloft: [(height: Double, humidity: Double)] = {
+        let levels = Array(sounding14Z.dropFirst())
+        return levels.indices.compactMap { i in
+            let l = levels[i]
+            if let h = l.humidity { return (l.height - soundingStation, h / 100) }
+            guard let below = levels[..<i].last(where: { $0.humidity != nil }),
+                  let above = levels[(i + 1)...].first(where: { $0.humidity != nil }) else { return nil }
+            let w = log(l.pressure / below.pressure) / log(above.pressure / below.pressure)
+            return (l.height - soundingStation, (below.humidity! + w * (above.humidity! - below.humidity!)) / 100)
+        }
+    }()
+
     /// The 1983 Cape Canaveral RRA's July means (12-18Z, 1957-1979): height
     /// (km), temperature (K, Table II-7) and vapour pressure (hPa, Table
-    /// III-7).
+    /// III-7; NASA, NTRS 19830021664, H for the tables, L for the day; the 5
+    /// km vapour pressure's digit is blurred in the scan and is left out).
     public static let rraJuly: [(height: Double, temperature: Double, vapourPressure: Double)] = [
         (1, 293.86, 17.705), (2, 287.88, 10.911), (3, 282.22, 6.630), (4, 276.50, 4.133), (6, 265.10, 1.519),
     ]
@@ -139,8 +175,11 @@ public struct LaunchHumidity: Equatable {
         ($0.height * 1_000, $0.vapourPressure * 100 / MoistAir.saturationPressure($0.temperature))
     }
 
-    /// AS-506's launch (TM X-64796), July's aloft (the RRA).
+    /// AS-506's launch (TM X-64796), the day's sounding aloft (IGRA v2).
     public static let as506 = LaunchHumidity(temperature: 273.15 + 29.4, relativeHumidity: 0.73, pressure: 102_030)
+    /// The same surface with July's means aloft (the RRA), for comparison.
+    public static let as506July = LaunchHumidity(temperature: 273.15 + 29.4, relativeHumidity: 0.73, pressure: 102_030,
+                                                 aloft: julyAloft)
 
     /// The surface air's vapour pressure (Pa) and mixing ratio (kg/kg of dry air).
     public var vapourPressure: Double { relativeHumidity * MoistAir.saturationPressure(temperature) }
@@ -229,15 +268,18 @@ public struct LaunchHumidity: Equatable {
 ///   cloud while the jet feeds it, faded in as the cloud lifts and as the
 ///   jet's buoyancy rises (Morton, Taylor and Turner 1956, top-hat α 0.117
 ///   as List 1982 compiles it: M);
-/// - the start smoke's three small thermals until the trench's jets run,
-///   then all of it inside the trench's clouds (the exits' through them,
-///   the chimney's taken in down the opening, half to each).
+/// - the start smoke's three small thermals, swept into the trench's clouds
+///   smoothly as the trench's jets run, over their first two seconds of
+///   full flow (`sweptBy`; the exits' through them, the chimney's taken in
+///   down the opening, half to each).
 ///
 /// What each carries is GroundCloud's: a lobe's exhaust, water, start
 /// smoke, soot and heat are shared between its jet and stem (what flows in
-/// them at their steady flow, at most what the lobe has) and its cloud (the
-/// rest), so the field's totals are the cloud's (`GroundCloudFieldTests`:
-/// within 1 %). The deck's wall jet as far as P2 draws it is P2's
+/// them at their steady flow) and its cloud (the rest), so the field's
+/// totals are the cloud's (`GroundCloudFieldTests`: within 1 %). A trench's
+/// jet and stem take at most half of what its lobe holds, each thing apart
+/// (`headShare`: the jet steady out to the head); the deck's wall jet at
+/// most all of it. The deck's wall jet as far as P2 draws it is P2's
 /// (`inPlume`); past that it carries P2's own flux on, within 1 %.
 ///
 /// The condensate is not carried: at each point the mixture of what the
@@ -275,9 +317,13 @@ public struct GroundCloudField: Equatable {
     /// its lobe holds (L, the coordinator's call on #106): the trench's front
     /// runs at half its jet's centreline speed (Turner 1962), while the jet
     /// carries its concentration at u_c/(1 + λ²), 0.41 u_c, so the steady
-    /// jet out to its front would hold more than has flowed in. The deck's
-    /// front runs at half its layer's speed, slower than its fluid, so its
-    /// wall jet takes no such share.
+    /// jet out to its front would hold more than has flowed in. It sets the
+    /// head's length: the jet is steady out to x_s, its content (x_s² − x0²)
+    /// against the front's (x_f² − x0²) about 0.41 (half of 1/1.2) at steady
+    /// flow, so x_s about 0.64 x_f far from the exits, before the taper
+    /// (about 0.7 with them). The deck's front runs at half its
+    /// layer's speed, slower than its fluid, so its wall jet takes no such
+    /// share.
     public static let headShare = 0.5
     /// A stem fades in as its cloud lifts off the ground (over this share of
     /// its radius) and as its jet's buoyancy flux rises past this share of
@@ -321,6 +367,9 @@ public struct GroundCloudField: Equatable {
         /// water it boiled, start smoke and soot, and its heat above the air
         /// (J).
         public var exhaust = 0.0, water = 0.0, smoke = 0.0, soot = 0.0, heat = 0.0
+        /// The deluge's spray it carries (`SprayDrops`), kg of liquid water,
+        /// and its mass-mean diameter, m.
+        public var spray = 0.0, sprayDiameter = 0.0
         /// The specific humidity of the air it carries (its lobe's
         /// entrained air's, or the ground's for a jet).
         public var airHumidity = 0.0
@@ -333,8 +382,10 @@ public struct GroundCloudField: Equatable {
         public var norm = 0.0
 
         /// Everything it carries from the pad, kg: the exhaust, the water
-        /// and the start smoke (the soot is in them).
-        public var source: Double { exhaust + water + smoke }
+        /// (vapour and spray) and the start smoke (the soot is in them).
+        public var source: Double { exhaust + water + smoke + spray }
+        /// Its spray's extinction cross-section, m².
+        public var sprayExtinction: Double { spray * SprayDrops.massExtinction(diameter: sprayDiameter) }
         /// All the water it brings, kg: the deluge's, the exhaust's own and
         /// what the exhaust's hydrogen makes burning (`LaunchCloudOptics.exhaustWater`).
         public var totalWater: Double { water + LaunchCloudOptics.exhaustWater * exhaust }
@@ -379,6 +430,17 @@ public struct GroundCloudField: Equatable {
             guard shape != .thermal else { return 1 }
             guard end > start else { return 0 }
             return GroundCloudField.gauss(start, end, along)
+        }
+
+        /// The end, at most the present one, at which `alongIntegral` is
+        /// `a` (at most), the taper moving with it: by bisection, 48 halvings.
+        public func end(holding a: Double) -> Double {
+            var p = self, lo = start, hi = end
+            for _ in 0..<48 {
+                p.end = 0.5 * (lo + hi)
+                if p.alongIntegral() <= a { lo = p.end } else { hi = p.end }
+            }
+            return lo
         }
 
         /// The shape's density at `p` (1/m³), its integral over the half-
@@ -798,8 +860,14 @@ public struct GroundCloudField: Equatable {
     ///   (Turner 1962), faster than the jet carries its concentration
     ///   (u_c/(1 + λ²)), so out to the front the steady jet would hold about
     ///   1.2 times what has flowed in. Its cloud, the starting jet's head,
-    ///   keeps `headShare` of each thing; the jet and stem take at most the
-    ///   rest, each thing apart.
+    ///   keeps `headShare` of what its lobe holds: the jet is drawn at its
+    ///   steady density out to where the exhaust the cloud can give runs
+    ///   out, and the head holds the rest: at steady full flow 0.64 of the
+    ///   way to its front far from the exits, about 0.7 with the exits'
+    ///   68.6 m and its taper, further as the climb cuts the trench's flow.
+    ///   Its stem, from there, takes what is left to give, at most its
+    ///   steady content (none while the head binds). Each thing is capped
+    ///   apart, none richer than the exhaust in the jet and stem.
     mutating func build(_ l: GroundCloud.Lobe, dt: Double, ground: (rho: Double, temperature: Double, pressure: Double,
                                                                    humidity: Double),
                         handover: WallJetHandover?) {
@@ -811,6 +879,8 @@ public struct GroundCloudField: Equatable {
         cloud.water = l.water
         cloud.smoke = l.smoke
         cloud.soot = l.soot
+        cloud.spray = l.spray
+        cloud.sprayDiameter = l.sprayDiameter
         cloud.heat = l.heat(density: centreAir.rho, ambient: centreAir.temperature)
         cloud.airHumidity = l.air > 0 ? l.vapour / l.air : centreAir.humidity
         cloud.flux = l.rise
@@ -818,8 +888,7 @@ public struct GroundCloudField: Equatable {
 
         // What the lobe can give its jet and stem of `time` s of the feed's
         // flow, of each thing it carries: all of it, or what leaves the
-        // cloud `head` of what it holds (each thing apart, so that none is
-        // driven to nothing in the cloud).
+        // cloud `head` of what it holds (each thing apart).
         struct Take { var exhaust = 1.0, water = 1.0, smoke = 1.0, soot = 1.0, heat = 1.0 }
         func take(time: Double, head: Double) -> Take {
             func s(_ rate: Double, _ held: Double) -> Double {
@@ -827,6 +896,21 @@ public struct GroundCloudField: Equatable {
             }
             return Take(exhaust: s(f.exhaust, cloud.exhaust), water: s(f.water, cloud.water),
                         smoke: s(f.smoke, cloud.smoke), soot: s(f.soot, cloud.soot), heat: s(f.heat, max(cloud.heat, 0)))
+        }
+        // The seconds of the feed's flow the cloud can give of each thing,
+        // keeping `head` of what it holds.
+        func allowance(head: Double) -> Take {
+            func s(_ rate: Double, _ held: Double) -> Double { rate > 0 ? max(0, (1 - head) * held / rate) : .infinity }
+            return Take(exhaust: s(f.exhaust, cloud.exhaust), water: s(f.water, cloud.water),
+                        smoke: s(f.smoke, cloud.smoke), soot: s(f.soot, cloud.soot), heat: s(f.heat, max(cloud.heat, 0)))
+        }
+        // The share of `time` s of the flow each thing gives out of what is
+        // left of `can` once `used` s of it have gone, at most `lead`'s (no
+        // thing richer than the exhaust).
+        func share(_ time: Double, of can: Take, used: Take, lead: Double = 1) -> Take {
+            func s(_ c: Double, _ u: Double) -> Double { time > 0 ? min(lead, 1, max(0, c - u) / time) : 0 }
+            return Take(exhaust: s(can.exhaust, used.exhaust), water: s(can.water, used.water),
+                        smoke: s(can.smoke, used.smoke), soot: s(can.soot, used.soot), heat: s(can.heat, used.heat))
         }
         // Moves `time` s of the feed's flow, `k` of each thing, from the
         // cloud into `p`.
@@ -836,6 +920,10 @@ public struct GroundCloudField: Equatable {
             p.smoke = f.smoke * t * k.smoke
             p.soot = f.soot * t * k.soot
             p.heat = f.heat * t * k.heat
+            // The jets carry no spray: the atomised share is what reaches
+            // the clouds, fed to them as fresh drops, its passage through
+            // the jets not modelled (`SprayDrops`, L). The cloud keeps all
+            // of it.
             cloud.exhaust -= p.exhaust
             cloud.water -= p.water
             cloud.smoke -= p.smoke
@@ -856,40 +944,49 @@ public struct GroundCloudField: Equatable {
             jet.flux = f.momentum
             let lambda = Self.concentrationSpread
             let k = (1 + lambda * lambda) / (GroundCloud.jetVelocity * f.momentum.squareRoot())
+            // Steady out to its end, its content `k` times the integral of
+            // `along` per kg/s: to its front if the cloud can give that much
+            // of its exhaust, else to where the exhaust it can give runs out,
+            // the rest the head's.
+            let can = allowance(head: Self.headShare)
+            if k * jet.alongIntegral() > can.exhaust { jet.end = jet.end(holding: can.exhaust / k) }
             let integral = jet.alongIntegral()
+            guard integral > 0 else { break }
             jet.norm = 1 / integral
             let jetTime = k * integral
+            let given = share(jetTime, of: can, used: Take(exhaust: 0, water: 0, smoke: 0, soot: 0, heat: 0))
+            carry(&jet, time: jetTime, given)
+            primitives.append(jet)
             // The stem, from the jet's end up into its cloud: its mass per
             // unit length the flow over its rise there, faded in as the cloud
             // lifts off and as the jet's buoyancy flux rises (so that neither
-            // switches it on with its whole steady content).
-            let base = Vec3(side * l.front, 0, Self.jetHeight)
+            // switches it on with its whole steady content); out of what the
+            // cloud has left to give, at most the exhaust's share of it.
+            let base = Vec3(side * jet.end, 0, Self.jetHeight)
             let top = cloud.origin - Vec3(0, 0, 0.5 * cloud.radius)
             let lift = PlumeMember.smoothstep(0, Self.stemLiftOff, (l.centre.z - l.radius) / max(l.radius, 1e-6))
             let buoyant = PlumeMember.smoothstep(0, Self.stemBuoyancy, f.buoyancy / Self.fullBuoyancy)
-            var stem: Primitive?
-            var stemTime = 0.0
             if lift * buoyant > 0, (top - base).length > 1 {
                 var p = Primitive(shape: .stem, lobe: l.kind, origin: base, axis: (top - base).normalized)
                 p.end = (top - base).length
-                p.radius = jet.jetRadius(l.front)
+                p.radius = jet.jetRadius(jet.end)
                 p.growth = Self.stemSpread
                 p.ground = Self.grade
                 p.airHumidity = ground.humidity
                 p.flux = f.buoyancy
                 p.norm = 1 / p.alongIntegral()
                 let v = p.virtualOrigin
-                stemTime = lift * buoyant * Self.gauss(0, p.end) { s in
+                let stemTime = lift * buoyant * Self.gauss(0, p.end) { s in
                     p.along(s) / pow(s + v, 1.0 / 3) / Self.plumeSpeed(buoyancy: f.buoyancy, height: s + v)
                 }
-                stem = p
-            }
-            let given = take(time: jetTime + stemTime, head: Self.headShare)
-            carry(&jet, time: jetTime, given)
-            primitives.append(jet)
-            if var p = stem {
-                carry(&p, time: stemTime, given)
-                primitives.append(p)
+                let used = Take(exhaust: jetTime * given.exhaust, water: jetTime * given.water,
+                                smoke: jetTime * given.smoke, soot: jetTime * given.soot, heat: jetTime * given.heat)
+                let lead = share(stemTime, of: can, used: used).exhaust
+                let stemGiven = share(stemTime, of: can, used: used, lead: lead)
+                if stemTime > 0, lead > 1e-9 {
+                    carry(&p, time: stemTime, stemGiven)
+                    primitives.append(p)
+                }
             }
         case .deck where f.momentum > 0 && f.exhaust > 0 && l.front > l.start:
             // The wall jet: P2's as far as it draws it, then the field's.
@@ -945,15 +1042,17 @@ public struct GroundCloudField: Equatable {
 
     // MARK: Totals
 
-    /// The field's totals: kg of exhaust, water, smoke and soot, and J.
-    public var totals: (exhaust: Double, water: Double, smoke: Double, soot: Double, heat: Double) {
-        var t = (inPlume.exhaust, inPlume.water, inPlume.smoke, inPlume.soot, inPlume.heat)
+    /// The field's totals: kg of exhaust, water (vapour), smoke and soot, J,
+    /// and kg of spray.
+    public var totals: (exhaust: Double, water: Double, smoke: Double, soot: Double, heat: Double, spray: Double) {
+        var t = (inPlume.exhaust, inPlume.water, inPlume.smoke, inPlume.soot, inPlume.heat, inPlume.spray)
         for p in primitives {
             t.0 += p.exhaust
             t.1 += p.water
             t.2 += p.smoke
             t.3 += p.soot
             t.4 += p.heat
+            t.5 += p.spray
         }
         return t
     }
@@ -969,10 +1068,14 @@ public struct GroundCloudField: Equatable {
         public var airHumidity = 0.0
         public var temperature = 0.0
         public var condensate = 0.0
+        /// The deluge's spray there, kg/m³, and its extinction (1/m): liquid
+        /// out of equilibrium, apart from the condensate.
+        public var spray = 0.0, sprayExtinction = 0.0
 
         /// For `LaunchCloudOptics`.
         public var content: LaunchCloudOptics.Content {
-            LaunchCloudOptics.Content(condensate: condensate, soot: soot, temperature: temperature)
+            LaunchCloudOptics.Content(condensate: condensate, soot: soot, temperature: temperature,
+                                      sprayExtinction: sprayExtinction)
         }
     }
 
@@ -987,6 +1090,8 @@ public struct GroundCloudField: Equatable {
             s.water += prim.totalWater * d
             s.soot += prim.soot * d
             s.heat += prim.heat * d
+            s.spray += prim.spray * d
+            s.sprayExtinction += prim.sprayExtinction * d
             let w = prim.share(at: p)
             shares += w
             humid += w * prim.airHumidity
