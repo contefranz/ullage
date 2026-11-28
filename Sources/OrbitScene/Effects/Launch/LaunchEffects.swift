@@ -509,7 +509,8 @@ public final class LaunchEffects: EffectProducer {
     /// jets from the deflector, out of each exit at 7.0 √(M/ρ) / x with a
     /// half-width of 0.107 x, hot with the heat their volume carries; and,
     /// once the plume outgrows the ML's opening, the deck's wall jet, radial
-    /// from under the vehicle at the same law. Each eddy follows its jet's
+    /// from under the vehicle at its layer's speed and with its layer's
+    /// volume (`GroundCloud.jetSpeed`, `jetFeed`). Each eddy follows its jet's
     /// similarity solution (`LaunchMaterials.padExhaust`), born with the
     /// jet's speed, size and temperature at the exit and as many a second as
     /// the jet's volume flux fills (`jetFill`).
@@ -555,9 +556,10 @@ public final class LaunchEffects: EffectProducer {
                        })
         }
         _ = now
-        // Onto the deck, once the envelope outgrows the opening: an
-        // impinging jet turned radial, its momentum the deck's share of the
-        // thrust, from the envelope's edge.
+        // Onto the deck, once the jets outgrow the opening: an impinging jet
+        // turned radial, its momentum the deck's share of the thrust times
+        // what the fountain leaves it (`PadExhaust.momentumReaching`), from
+        // the jets' footprint.
         func deck(_ t: Epoch) -> (speed: Double, rate: Double, r0: Double, temperature: Double) {
             let s = sources(ctx, t, previousClimb: previousClimb)
             guard s.deck > 0, s.exhaust > 0 else { return (0, 0, 0, air.temperature) }

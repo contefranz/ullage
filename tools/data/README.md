@@ -69,14 +69,15 @@ m/s: shorter intervals follow the thrust's turn more closely.
 ## The launch day's sounding (IGRA v2)
 
 `igra2_usm00074794_1969071614.csv` is the Cape Kennedy radiosonde of 16 July
-1969, 14 UTC, 28 minutes after Apollo 11's launch. It is the nearest of that
-day's four soundings (00, 06, 14 and 20 UTC; release times not recorded).
+1969, nominally 14 UTC. It is the nearest of that day's four soundings (00,
+06, 14 and 20 UTC; their release times are not recorded) to Apollo 11's
+13:32 UTC launch.
 The launch cloud's humidity aloft (`LaunchHumidity`) is taken from it (look
 round 2, decision 11).
 
 | | |
 |---|---|
-| archive | NOAA NCEI, Integrated Global Radiosonde Archive, version 2 (Durre, Yin, Vose, Applequist and Arnfield 2018) |
+| archive | NOAA NCEI, Integrated Global Radiosonde Archive, version 2.2 (Durre, Yin, Vose, Applequist and Arnfield 2018; IGRA 2.2 since February 2023) |
 | licence | public domain, a US Government work |
 | file | https://www.ncei.noaa.gov/data/integrated-global-radiosonde-archive/access/data-por/USM00074794-data.txt.zip (station USM00074794, CAPE KENNEDY, 28.4667 N 80.55 W, 3 m) |
 | date | Last-Modified 17 Nov 2026 22:48:15 GMT, fetched 28 Nov 2026 |
@@ -87,7 +88,8 @@ It holds the mandatory levels only, 1020 hPa (the surface) to 7 hPa, in SI
 units, missing values left empty; its header says so. The relative humidity
 is missing at 700 hPa and above 200 hPa: `LaunchHumidity` interpolates 700
 hPa's in log-pressure between 850 and 500 hPa (53.9 %), the method flagged L. `GroundCloudFieldTests.testHumidityIsTMX64796sAndTheDaysSounding`
-checks that `LaunchHumidity.sounding14Z` holds the file's levels to 500 hPa.
+checks that `LaunchHumidity.sounding14Z` holds the file's levels to 200 hPa,
+the last with a humidity.
 
 ```sh
 python3 -I tools/extract_igra_sounding.py USM00074794-data.txt.zip 1969 7 16 14 \

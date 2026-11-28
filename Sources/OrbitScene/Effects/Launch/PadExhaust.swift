@@ -20,9 +20,12 @@ import OrbitCore
 ///   jets' own buoyancy flux, GroundCloud's (`buoyancyFlux`). Seban et al.'s
 ///   1978 2.35 r0 Fr0 for heated air jets aimed down, 1.77 with physical
 ///   fluxes, cross-checks it. All of the exhaust reaches the pad while the
-///   exits are below z_m; none from the fountain's initial height, about
-///   1.5 z_m (Turner 1966), smoothly between. At the rated flow z_m is
-///   about 400 m. P2's wall jet takes the same reach
+///   exits are below z_m; none from z0 = √(16/3) M^¾ F^−½, about 1.25 z_m,
+///   where the jets' momentum is spent on the way down (`momentumReaching`),
+///   smoothly between, so that what reaches the pad always brings momentum
+///   (Turner's initial overshoot to about 1.5 z_m, which would bring
+///   exhaust with none, is left out: L). At the rated flow z_m is about 400
+///   m, z0 about 500 m. P2's wall jet takes the same reach
 ///   (`PlumeImpingement.meeting`); what does not reach the pad is the
 ///   trail's (LR5).
 /// - **The jets' fall**: their buoyancy slows them on the way down, so what
@@ -128,8 +131,6 @@ public enum PadExhaust {
     /// physical fluxes: the cross-check.
     public static let fountainConstant = 1.85
     public static var sebanConstant: Double { 2.35 / pow(Double.pi, 0.25) }
-    /// A fountain's initial penetration over its steady one (Turner 1966, M).
-    public static let initialPenetration = 1.5
 
     /// The cluster's fountain penetration at flow fraction `f`, m: C M^¾
     /// F^−½, M = thrust / ρ (LiftoffRise's five F-1s) and F the jets' own
@@ -157,11 +158,11 @@ public enum PadExhaust {
     }
 
     /// The share of the exhaust that reaches the pad from exits `h` m above
-    /// the deck: all below the fountain's penetration, none from its
-    /// initial height, smoothly between.
+    /// the deck: all below the fountain's penetration, none from where the
+    /// jets' momentum is spent (`momentumReaching`'s z0), smoothly between.
     public static func reaching(height h: Double, flowFraction f: Double = 1) -> Double {
-        let zm = penetration(flowFraction: f)
-        return 1 - PlumeMember.smoothstep(zm, initialPenetration * zm, h)
+        let zm = penetration(flowFraction: f), z0 = penetration(flowFraction: f, constant: momentumConstant)
+        return 1 - PlumeMember.smoothstep(zm, z0, h)
     }
 
     /// The share of the jets' momentum flux left where they meet the pad

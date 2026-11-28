@@ -53,7 +53,8 @@ import OrbitCore
 ///   exhaust, the water it boiled, the soot (LR5's `KeroseneSoot` at the deck's
 ///   pressure, `LaunchCloudOptics.sootYield`),
 ///   the air it entrained and that air's vapour (the launch day's humidity,
-///   `LaunchHumidity`: TM X-64796's surface value, July's RRA aloft), and
+///   `LaunchHumidity`: TM X-64796's surface value, the day's IGRA v2
+///   sounding aloft, decision 11), and
 ///   the jet's fluxes at the last step, so that the medium is built from
 ///   the state alone.
 /// - The F-1s' start (`startSmoke`): from each engine's start command to

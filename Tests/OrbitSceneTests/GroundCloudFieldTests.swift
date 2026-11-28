@@ -459,7 +459,7 @@ final class GroundCloudFieldTests: XCTestCase {
         XCTAssertEqual(lo - 273.15, 24.05, accuracy: 0.05)
         let base = h.condensationLevel(Self.air, surfaceHeight: Self.deck)
         XCTAssertEqual(base, 700, accuracy: 100, "FER-506: the cumulus's base at 0.7 km")
-        // Aloft: the sounding as the CSV holds it, every level to 500 hPa.
+        // Aloft: the sounding as the CSV holds it, every level to 200 hPa.
         let sounding = try String(contentsOf: url.deletingLastPathComponent()
             .appendingPathComponent("igra2_usm00074794_1969071614.csv"), encoding: .utf8)
         let levels = sounding.split(separator: "\n").filter { !$0.hasPrefix("#") && !$0.hasPrefix("type") }
@@ -471,11 +471,11 @@ final class GroundCloudFieldTests: XCTestCase {
             XCTAssertEqual(level.temperature, Double(row[5])!)
             XCTAssertEqual(level.humidity, Double(row[7]))
         }
-        XCTAssertEqual(LaunchHumidity.sounding14Z.last!.pressure, 50_000)
+        XCTAssertEqual(LaunchHumidity.sounding14Z.last!.pressure, 20_000, "the last level with a humidity")
         // Its surface agrees with TM X-64796's.
         XCTAssertEqual(LaunchHumidity.sounding14Z[0].humidity! / 100, h.relativeHumidity, accuracy: 1e-9)
         XCTAssertEqual(LaunchHumidity.sounding14Z[0].temperature + 273.15, h.temperature, accuracy: 0.5)
-        for (z, rh) in [(174.0, 0.73), (1_597, 0.66), (5_922, 0.33), (9_000, 0.33)] {
+        for (z, rh) in [(174.0, 0.73), (1_597, 0.66), (5_922, 0.33), (7_622, 0.55), (12_430, 0.36), (20_000, 0.36)] {
             XCTAssertEqual(h.relativeHumidity(height: z), rh, accuracy: 1e-12, "\(z) m")
         }
         // 700 hPa's is missing: interpolated in log-pressure between 850 and

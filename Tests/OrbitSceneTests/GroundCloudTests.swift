@@ -243,7 +243,7 @@ final class GroundCloudTests: XCTestCase {
         XCTAssertEqual(PadExhaust.penetration(flowFraction: 0.5) / zm, pow(0.5, 0.25), accuracy: 1e-12)
         print(String(format: "fountain: M %.3e m4/s2, F %.3e m4/s3, z_m %.0f m (Seban %.0f m), gone by %.0f m",
                      m, PadExhaust.buoyancyFlux, zm, PadExhaust.penetration(constant: PadExhaust.sebanConstant),
-                     PadExhaust.initialPenetration * zm))
+                     PadExhaust.penetration(constant: PadExhaust.momentumConstant)))
     }
 
     // On the way down the jets' buoyancy slows them: a forced fountain's
@@ -290,6 +290,23 @@ final class GroundCloudTests: XCTestCase {
             let side = GroundCloud.side(s, density: air.density, ambient: air.temperature)
             XCTAssertEqual(side.momentum, 0.5 * LiftoffRise.thrust * 0.4 * GroundCloud.deflectorMomentum / air.density * kept,
                            accuracy: 1e-9 * side.momentum)
+        }
+        // What reaches the pad brings momentum: the reach ends where the
+        // momentum is spent, so wherever the deck has a share its momentum
+        // is positive, at full and at part flow.
+        for f in [1.0, 0.4] {
+            for h in stride(from: 1.0, through: 700, by: 1) {
+                let shares = PadExhaust.shares(exitHeight: h, flowFraction: f)
+                guard shares.deck > 0 else { continue }
+                let s = GroundCloud.Sources(exhaust: f * LiftoffRise.flow, thrust: f * LiftoffRise.thrust,
+                                            trench: shares.trench, deck: shares.deck, trenchWater: 0, deckWater: 0,
+                                            exitHeight: h)
+                XCTAssertGreaterThan(GroundCloud.fluxes(s, lobe: .deck, density: air.density, ambient: air.temperature)
+                                     .momentum, 0, "\(h) m at flow \(f)")
+            }
+            XCTAssertEqual(PadExhaust.reaching(height: PadExhaust.penetration(flowFraction: f,
+                                                                              constant: PadExhaust.momentumConstant),
+                                               flowFraction: f), 0)
         }
         print(String(format: "the fountain leaves %.2f of the momentum at 200 m, %.2f at z_m, none from %.0f m",
                      PadExhaust.momentumReaching(height: 200), PadExhaust.momentumReaching(height: zm),

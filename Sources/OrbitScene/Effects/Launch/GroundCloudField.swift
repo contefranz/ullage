@@ -95,19 +95,22 @@ public enum MoistAir {
 ///   24.0 °C. Lifted, that air saturates at about 0.7 km, the base FER-506
 ///   (Appendix A) gives the launch's 1/10 cumulus.
 /// - **Aloft** it is the day's: the Cape Kennedy radiosonde of 16 July 1969,
-///   14 UTC, 28 minutes after the launch, the nearest of the day's four (00,
-///   06, 14 and 20 UTC), from NOAA's IGRA v2 (station USM00074794, H:
+///   nominally 14 UTC (its release time is not recorded), the nearest of
+///   the day's four (00, 06, 14 and 20 UTC) to the 13:32 UTC launch, from
+///   NOAA's IGRA 2.2 (station USM00074794, H:
 ///   tools/data/igra2_usm00074794_1969071614.csv, `tools/extract_igra_sounding.py`).
 ///   Its mandatory levels only: 73 % at 1000 hPa (177 m), 66 % at 850 hPa
-///   (1.6 km) and 33 % at 500 hPa (5.9 km); 700 hPa's (3.2 km) is missing,
+///   (1.6 km), 33 % at 500 hPa (5.9 km), and 55, 42, 31 and 36 % at 400,
+///   300, 250 and 200 hPa (7.6-12.4 km); 700 hPa's (3.2 km) is missing,
 ///   and is interpolated in log-pressure between 850 and 500 hPa, 53.9 % (L,
 ///   the method). Its surface, 29.8 °C and 73 % at 1020 hPa,
 ///   agrees with TM X-64796's. The levels' geopotential heights above the
 ///   station's 3 m stand for heights above the deck.
-/// - **Between** levels the relative humidity is linear in height; above 500 hPa
-///   it holds 500 hPa's (the cloud stops well below; 1969's sondes read
-///   humidity poorly in the cold above). The sounding (`AirProfile`) gives
-///   the temperature and pressure everywhere.
+/// - **Between** levels the relative humidity is linear in height; above
+///   200 hPa, where the file has none, it holds 200 hPa's (L). The levels
+///   above 500 hPa are used as given, though 1969's sondes read humidity
+///   poorly in the cold (the clouds stop below 3 km). The sounding
+///   (`AirProfile`) gives the temperature and pressure everywhere.
 /// - The 1983 Range Reference Atmosphere's July means (`rraJuly`), which
 ///   stood in for the day before it was fetched, are kept for comparison.
 public struct LaunchHumidity: Equatable {
@@ -132,13 +135,15 @@ public struct LaunchHumidity: Equatable {
             && a.aloft.map(\.height) == b.aloft.map(\.height) && a.aloft.map(\.humidity) == b.aloft.map(\.humidity)
     }
 
-    /// The Cape Kennedy sounding of 16 July 1969, 14 UTC (IGRA v2,
-    /// USM00074794), its levels to 500 hPa: pressure (Pa), geopotential
+    /// The Cape Kennedy sounding of 16 July 1969, 14 UTC (IGRA 2.2,
+    /// USM00074794), its levels to 200 hPa, the last with a humidity:
+    /// pressure (Pa), geopotential
     /// height (m above sea level), temperature (°C) and relative humidity
     /// (%, nil where missing).
     public static let sounding14Z: [(pressure: Double, height: Double, temperature: Double, humidity: Double?)] = [
         (102_000, 3, 29.8, 73), (100_000, 177, 27.7, 73), (85_000, 1_600, 18.4, 66), (70_000, 3_234, 8.1, nil),
-        (50_000, 5_925, -8.6, 33),
+        (50_000, 5_925, -8.6, 33), (40_000, 7_625, -17.9, 55), (30_000, 9_712, -33.2, 42), (25_000, 10_968, -43.1, 31),
+        (20_000, 12_433, -55.7, 36),
     ]
     /// The station's height above sea level, m.
     public static let soundingStation = 3.0
@@ -884,22 +889,20 @@ public struct GroundCloudField: Equatable {
         // What the lobe can give its jet and stem of `time` s of the feed's
         // flow, of each thing it carries: all of it, or what leaves the
         // cloud `head` of what it holds (each thing apart).
-        struct Take { var exhaust = 1.0, water = 1.0, smoke = 1.0, soot = 1.0, heat = 1.0, spray = 1.0 }
+        struct Take { var exhaust = 1.0, water = 1.0, smoke = 1.0, soot = 1.0, heat = 1.0 }
         func take(time: Double, head: Double) -> Take {
             func s(_ rate: Double, _ held: Double) -> Double {
                 rate > 0 && time > 0 ? min(1, max(0, (1 - head) * held / (rate * time))) : 1
             }
             return Take(exhaust: s(f.exhaust, cloud.exhaust), water: s(f.water, cloud.water),
-                        smoke: s(f.smoke, cloud.smoke), soot: s(f.soot, cloud.soot), heat: s(f.heat, max(cloud.heat, 0)),
-                        spray: s(f.spray, cloud.spray))
+                        smoke: s(f.smoke, cloud.smoke), soot: s(f.soot, cloud.soot), heat: s(f.heat, max(cloud.heat, 0)))
         }
         // The seconds of the feed's flow the cloud can give of each thing,
         // keeping `head` of what it holds.
         func allowance(head: Double) -> Take {
             func s(_ rate: Double, _ held: Double) -> Double { rate > 0 ? max(0, (1 - head) * held / rate) : .infinity }
             return Take(exhaust: s(f.exhaust, cloud.exhaust), water: s(f.water, cloud.water),
-                        smoke: s(f.smoke, cloud.smoke), soot: s(f.soot, cloud.soot), heat: s(f.heat, max(cloud.heat, 0)),
-                        spray: s(f.spray, cloud.spray))
+                        smoke: s(f.smoke, cloud.smoke), soot: s(f.soot, cloud.soot), heat: s(f.heat, max(cloud.heat, 0)))
         }
         // The share of `time` s of the flow each thing gives out of what is
         // left of `can` once `used` s of it have gone, at most `lead`'s (no
@@ -907,8 +910,7 @@ public struct GroundCloudField: Equatable {
         func share(_ time: Double, of can: Take, used: Take, lead: Double = 1) -> Take {
             func s(_ c: Double, _ u: Double) -> Double { time > 0 ? min(lead, 1, max(0, c - u) / time) : 0 }
             return Take(exhaust: s(can.exhaust, used.exhaust), water: s(can.water, used.water),
-                        smoke: s(can.smoke, used.smoke), soot: s(can.soot, used.soot), heat: s(can.heat, used.heat),
-                        spray: s(can.spray, used.spray))
+                        smoke: s(can.smoke, used.smoke), soot: s(can.soot, used.soot), heat: s(can.heat, used.heat))
         }
         // Moves `time` s of the feed's flow, `k` of each thing, from the
         // cloud into `p`.
@@ -918,16 +920,15 @@ public struct GroundCloudField: Equatable {
             p.smoke = f.smoke * t * k.smoke
             p.soot = f.soot * t * k.soot
             p.heat = f.heat * t * k.heat
-            // The jets carry the spray as atomised (their transit, a second
-            // or less, a few per cent of its life: L).
-            p.spray = f.spray * t * k.spray
-            p.sprayDiameter = SprayDrops.diameter
+            // The jets carry no spray: the atomised share is what reaches
+            // the clouds (`SprayDrops`), the jets' gas, about 1,000 K above
+            // the air near the exits, evaporating a 100 µm drop in
+            // milliseconds. The cloud keeps all of it.
             cloud.exhaust -= p.exhaust
             cloud.water -= p.water
             cloud.smoke -= p.smoke
             cloud.soot -= p.soot
             cloud.heat -= p.heat
-            cloud.spray -= p.spray
         }
 
         switch l.kind {
@@ -953,7 +954,7 @@ public struct GroundCloudField: Equatable {
             guard integral > 0 else { break }
             jet.norm = 1 / integral
             let jetTime = k * integral
-            let given = share(jetTime, of: can, used: Take(exhaust: 0, water: 0, smoke: 0, soot: 0, heat: 0, spray: 0))
+            let given = share(jetTime, of: can, used: Take(exhaust: 0, water: 0, smoke: 0, soot: 0, heat: 0))
             carry(&jet, time: jetTime, given)
             primitives.append(jet)
             // The stem, from the jet's end up into its cloud: its mass per
@@ -979,8 +980,7 @@ public struct GroundCloudField: Equatable {
                     p.along(s) / pow(s + v, 1.0 / 3) / Self.plumeSpeed(buoyancy: f.buoyancy, height: s + v)
                 }
                 let used = Take(exhaust: jetTime * given.exhaust, water: jetTime * given.water,
-                                smoke: jetTime * given.smoke, soot: jetTime * given.soot, heat: jetTime * given.heat,
-                                spray: jetTime * given.spray)
+                                smoke: jetTime * given.smoke, soot: jetTime * given.soot, heat: jetTime * given.heat)
                 let lead = share(stemTime, of: can, used: used).exhaust
                 let stemGiven = share(stemTime, of: can, used: used, lead: lead)
                 if stemTime > 0, lead > 1e-9 {
