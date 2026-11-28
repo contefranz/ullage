@@ -84,8 +84,9 @@ round 2, decision 11).
 | sha256 | `376664fce540f4420655df141f664da64f0386f1ae5fc044ccf2b1fcd8251dff` |
 
 It holds the mandatory levels only, 1020 hPa (the surface) to 7 hPa, in SI
-units, missing values left empty. The relative humidity is missing at 700
-hPa and above 200 hPa. `GroundCloudFieldTests.testHumidityIsTMX64796sAndTheDaysSounding`
+units, missing values left empty; its header says so. The relative humidity
+is missing at 700 hPa and above 200 hPa: `LaunchHumidity` interpolates 700
+hPa's in log-pressure between 850 and 500 hPa (53.9 %), the method flagged L. `GroundCloudFieldTests.testHumidityIsTMX64796sAndTheDaysSounding`
 checks that `LaunchHumidity.sounding14Z` holds the file's levels to 500 hPa.
 
 ```sh

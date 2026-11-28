@@ -244,6 +244,10 @@ condensate study: "Yes, all three".
 11. Humidity: IGRA v2 station 74794's sounding for 16 July 1969, the nearest to 13:32 UTC (14 UTC), replaces the 1983 RRA's July means aloft; the extracted sounding and the script that extracts it are committed (`tools/data/igra2_usm00074794_1969071614.csv`, `tools/extract_igra_sounding.py`).
 12. Soot: low near the pad, where the dense air burns it out (Maloney et al. 2022), more with altitude, where afterburning weakens: one model of the surviving soot against altitude, LR5's (`KeroseneSoot`), which the pad cloud and the trench jets read at their height. P2's value until it lands.
 
+Franz, 2026-11-28, on the spray's faint veil: "Yes, defer it".
+
+13. Unmixed steam: deferred. The sourced spray gives the near-pad cloud a faint veil (a chord's depth of about 0.1 through a trench cloud, 0.6 at most through the deck's), not an opaque one; Franz judges it against the pad in the app, with LR4's pass, the white trench jets and the spray, before deciding.
+
 ## 6. Risks and later
 
 - Plumes stay over plan.md's re-baselined 2.1 ms pad line: 3.2-3.4× at the ML base from T+4.9 to about T+7 s (6.8-7.2 ms), and 1.8-3.1× at max-Q and staging (3.8-6.5 ms). R7 must cut them.
@@ -252,6 +256,7 @@ condensate study: "Yes, all three".
 - Memory: +19 MB for the minimum round and +105 MB for the full round, on top of R7's queued 285 MB.
 - Flagged L inputs: soot yield 0.5 %, 10 µm droplets, radiant fraction 0.25, w* and z_i.
 - Photo fits kept: P2's kerosene soot depth (8 × index) and condensate (3, 0.8), fitted to S68-56050 and S69-39957. The trail inherits them until decision 4. No new fit is added.
+- Unmixed steam (decision 13, deferred): the deluge's steam condensing as it mixes with air before the exhaust's heat reaches it, which would make the near-pad veil opaque. About 3-4 d, two L inputs (how much of the steam stays unmixed, and for how long).
 - Later: MetalFX (plan.md:66), ERA5 water paths, a re-march of the nozzle edges, R7 tiers.
 
 Sources: Schneider & Vos 2015 (https://advances.realtimerendering.com/s2015/), Wolfe et al. 2022 (https://research.nvidia.com/publication/2022-07_spatiotemporal-blue-noise-masks), Kim et al. 2008 (https://www.cs.cornell.edu/~tedkim/wturb), Maloney et al. 2022 (https://repository.library.noaa.gov/view/noaa/53971), TM X-64796 (https://ntrs.nasa.gov/citations/19740005199), IGRA v2 (https://www.ncei.noaa.gov/products/weather-balloon/integrated-global-radiosonde-archive).

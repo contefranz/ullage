@@ -435,8 +435,9 @@ final class GroundCloudFieldTests: XCTestCase {
     // of 24.0 °C. Lifted, it saturates at about 0.7 km: the base FER-506's
     // Appendix A gives the launch's 1/10 cumulus. Aloft it is the day's Cape
     // Kennedy sounding, 14 UTC (IGRA v2, tools/data/igra2_usm00074794_1969071614.csv):
-    // 73 % at 1000 hPa, 66 % at 850 hPa, 33 % at 500 hPa, 700 hPa's missing
-    // and interpolated; the 1983 Cape RRA's July means (72.4 % at 1 km, 65.1 %
+    // 73 % at 1000 hPa, 66 % at 850 hPa, 33 % at 500 hPa, its mandatory
+    // levels only, 700 hPa's humidity missing and interpolated in
+    // log-pressure; the 1983 Cape RRA's July means (72.4 % at 1 km, 65.1 %
     // at 2 km, 57.5 % at 3 km) are kept for comparison.
     func testHumidityIsTMX64796sAndTheDaysSounding() throws {
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
@@ -477,9 +478,12 @@ final class GroundCloudFieldTests: XCTestCase {
         for (z, rh) in [(174.0, 0.73), (1_597, 0.66), (5_922, 0.33), (9_000, 0.33)] {
             XCTAssertEqual(h.relativeHumidity(height: z), rh, accuracy: 1e-12, "\(z) m")
         }
-        // 700 hPa's is missing: linear from 850 to 500 hPa.
-        XCTAssertEqual(h.relativeHumidity(height: 3_231), 0.66 + (0.33 - 0.66) * (3_231 - 1_597) / (5_922 - 1_597.0),
-                       accuracy: 1e-12)
+        // 700 hPa's is missing: interpolated in log-pressure between 850 and
+        // 500 hPa, then linear in height between the levels.
+        let at700 = 0.66 + (0.33 - 0.66) * log(700.0 / 850) / log(500.0 / 850)
+        XCTAssertEqual(at700, 0.539, accuracy: 0.001)
+        XCTAssertEqual(h.relativeHumidity(height: 3_231), at700, accuracy: 1e-12)
+        XCTAssertEqual(h.relativeHumidity(height: 0.5 * (1_597 + 3_231)), 0.5 * (0.66 + at700), accuracy: 1e-12)
         // The RRA's July means, kept for comparison.
         for (z, rh) in [(1_000.0, 0.724), (2_000, 0.651), (3_000, 0.575)] {
             XCTAssertEqual(LaunchHumidity.as506July.relativeHumidity(height: z), rh, accuracy: 0.001, "\(z) m")

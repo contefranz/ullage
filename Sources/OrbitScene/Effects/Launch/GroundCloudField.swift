@@ -99,11 +99,12 @@ public enum MoistAir {
 ///   06, 14 and 20 UTC), from NOAA's IGRA v2 (station USM00074794, H:
 ///   tools/data/igra2_usm00074794_1969071614.csv, `tools/extract_igra_sounding.py`).
 ///   Its mandatory levels only: 73 % at 1000 hPa (177 m), 66 % at 850 hPa
-///   (1.6 km) and 33 % at 500 hPa (5.9 km); 700 hPa's is missing, so 1.6 to
-///   5.9 km is interpolated (L). Its surface, 29.8 °C and 73 % at 1020 hPa,
+///   (1.6 km) and 33 % at 500 hPa (5.9 km); 700 hPa's (3.2 km) is missing,
+///   and is interpolated in log-pressure between 850 and 500 hPa, 53.9 % (L,
+///   the method). Its surface, 29.8 °C and 73 % at 1020 hPa,
 ///   agrees with TM X-64796's. The levels' geopotential heights above the
 ///   station's 3 m stand for heights above the deck.
-/// - **Between** the relative humidity is linear in height; above 500 hPa
+/// - **Between** levels the relative humidity is linear in height; above 500 hPa
 ///   it holds 500 hPa's (the cloud stops well below; 1969's sondes read
 ///   humidity poorly in the cold above). The sounding (`AirProfile`) gives
 ///   the temperature and pressure everywhere.
@@ -141,12 +142,21 @@ public struct LaunchHumidity: Equatable {
     ]
     /// The station's height above sea level, m.
     public static let soundingStation = 3.0
-    /// Its levels above the surface with a humidity, as heights above the
-    /// deck (above the station) and 0-1.
-    public static let soundingAloft: [(height: Double, humidity: Double)] = sounding14Z.dropFirst().compactMap {
-        guard let h = $0.humidity else { return nil }
-        return ($0.height - soundingStation, h / 100)
-    }
+    /// Its levels above the surface, as heights above the deck (above the
+    /// station) and 0-1: those with a humidity, and a missing one
+    /// interpolated in log-pressure between the nearest levels that have
+    /// one (700 hPa's between 850 and 500 hPa: 53.9 %; L, the method).
+    public static let soundingAloft: [(height: Double, humidity: Double)] = {
+        let levels = Array(sounding14Z.dropFirst())
+        return levels.indices.compactMap { i in
+            let l = levels[i]
+            if let h = l.humidity { return (l.height - soundingStation, h / 100) }
+            guard let below = levels[..<i].last(where: { $0.humidity != nil }),
+                  let above = levels[(i + 1)...].first(where: { $0.humidity != nil }) else { return nil }
+            let w = log(l.pressure / below.pressure) / log(above.pressure / below.pressure)
+            return (l.height - soundingStation, (below.humidity! + w * (above.humidity! - below.humidity!)) / 100)
+        }
+    }()
 
     /// The 1983 Cape Canaveral RRA's July means (12-18Z, 1957-1979): height
     /// (km), temperature (K, Table II-7) and vapour pressure (hPa, Table

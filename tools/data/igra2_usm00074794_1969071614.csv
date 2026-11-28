@@ -1,4 +1,5 @@
 # IGRA v2 (NOAA NCEI, public domain), station USM00074794, 1969-07-16 14 UTC (release time 9999), 17 levels; tools/extract_igra_sounding.py
+# mandatory levels only; relative humidity missing at 700 hPa, 150 hPa, 100 hPa, 70 hPa, 50 hPa, 30 hPa, 20 hPa, 10 hPa, 7 hPa
 type,pressure_pa,pressure_flag,height_m,height_flag,temperature_c,temperature_flag,relative_humidity_pct,dewpoint_depression_c,wind_direction_deg,wind_speed_ms
 21,102000,B,3,,29.8,B,73.0,,180,1.0
 10,100000,,177,B,27.7,B,73.0,,205,6.0

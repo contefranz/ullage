@@ -332,7 +332,8 @@ L(T) q_c (`MoistAir.adjust`). Saturation over water is Wagner and Pruss's
 (IAPWS-95 within 0.01 %, H), Murphy and Koop's below the triple point. This
 replaces P4's "all of the water condensed" (L).
 
-**The spray** (`SprayDrops`, decision 10). Half the deluge's water (L) is
+**The spray** (`SprayDrops`, decision 10). Half the deluge's water (L: the
+atomised share, unsourced) is
 atomised into drops that the clouds carry; the rest boils where the
 exhaust strikes it, as far as the heat goes.
 - Their size as atomised is 100 µm in mass-mean diameter: the S-IC test
@@ -378,15 +379,16 @@ atomised, or the steam left unmixed with the exhaust's heat (not modelled).
   `tools/data/igra2_usm00074794_1969071614.csv`, `tools/extract_igra_sounding.py`,
   its source and checksum in `tools/data/README.md`). It holds the mandatory
   levels only: 73 % at 1000 hPa (177 m), 66 % at 850 hPa (1.6 km) and 33 %
-  at 500 hPa (5.9 km). 700 hPa's humidity is missing, so 1.6 to 5.9 km is
-  interpolated (L). Its surface, 29.8 °C and 73 % at 1020 hPa, agrees with
+  at 500 hPa (5.9 km). 700 hPa's humidity (3.2 km) is missing; it is
+  interpolated in log-pressure between 850 and 500 hPa, 53.9 % (L, the
+  method), and the humidity is linear in height between the levels. Its surface, 29.8 °C and 73 % at 1020 hPa, agrees with
   TM X-64796's.
-- Between those, the humidity is linear in height; above 500 hPa it holds.
+- Above 500 hPa it holds.
 
 The sounding is a little drier aloft than July's means at Cape Canaveral
 (the 1983 Range Reference Atmosphere, which stood in before it was
-fetched): 68.9 % at 1 km against 72.4 %, 62.9 % at 2 km against 65.1 %,
-55.3 % at 3 km against 57.5 %.
+fetched): 68.9 % at 1 km against 72.4 %, 63.0 % at 2 km against 65.1 %,
+55.6 % at 3 km against 57.5 %.
 
 **The look: grey near the pad, condensing aloft.** The model boils all of
 the deluge's water that the exhaust's heat can boil, and that heat is about
@@ -395,10 +397,11 @@ about 55-100 K above the air at T+10 s, 15-50 K at T+30 s and 7-12 K at
 T+60 s.
 
 With the day's humidity aloft, the clouds hold no condensate for the first
-five minutes: a chord through a cloud first reaches a condensate depth of 1
-at T+300 s, at 2.06 km (with July's means, at T+270 s and 2.0 km). The
-trench jets' steam is white from T+20 s either way
-(`testCondensateIsTheSaturationAdjustments`). They show their soot: at
+four and a half minutes: a chord through a cloud first reaches a condensate
+depth of 1 at T+270 s, in the deck's cloud at 2.06 km (in 5 s steps). The
+day's sounding, drier aloft, puts that 25 s later and 70 m higher than
+July's means (T+245 s at 1.99 km). The trench jets' steam is white from
+T+20 s either way (`testCondensateIsTheSaturationAdjustments`). They show their soot: at
 P2's 0.072 %, an optical depth of about 15 through a trench cloud at
 T+5-10 s and a few at T+30 s, a grey smoke.
 

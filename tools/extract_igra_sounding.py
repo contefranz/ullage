@@ -101,10 +101,17 @@ def main():
         sys.exit(f"no sounding at {year}-{month:02}-{day:02} {hour:02} UTC in {path}")
     assert len(lines) == header["levels"], (len(lines), header["levels"])
     rows = [level(line) for line in lines]
+    # Level type 1x is a standard (mandatory) pressure level, 2x another
+    # pressure level, 3x a non-pressure level; x1 the surface.
+    mandatory = all(r["type"][0] == "1" or r["type"][1] == "1" for r in rows)
+    missing = [f"{r['pressure_pa'] / 100:g} hPa" for r in rows
+               if r["type"][1] != "1" and r["relative_humidity_pct"] is None]
     with open(out, "w", newline="") as f:
         f.write(f"# IGRA v2 (NOAA NCEI, public domain), station {header['id']}, "
                 f"{year}-{month:02}-{day:02} {hour:02} UTC (release time {header['release']}), "
                 f"{header['levels']} levels; tools/extract_igra_sounding.py\n")
+        f.write(f"# {'mandatory levels only' if mandatory else 'mandatory and significant levels'}; "
+                f"relative humidity missing at {', '.join(missing) if missing else 'none'}\n")
         w = csv.DictWriter(f, fieldnames=list(rows[0].keys()), lineterminator="\n")
         w.writeheader()
         for r in rows:
