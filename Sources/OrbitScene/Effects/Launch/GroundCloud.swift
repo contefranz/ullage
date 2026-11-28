@@ -189,6 +189,10 @@ public struct GroundCloud: Equatable {
         public var smoke = 0.0
         public var soot = 0.0
         public var volume = 0.0
+        /// The deluge's water atomised into drops (`SprayDrops`), kg/s, and
+        /// the drops a second.
+        public var spray = 0.0
+        public var drops = 0.0
         /// The exits' height above the deck then (site z; `Sources.exitHeight`).
         public var exitHeight = PadExhaust.exitHeightOnPad
 
@@ -239,10 +243,14 @@ public struct GroundCloud: Equatable {
         let exhaust = s.exhaust * share
         let heat = exhaust * exhaustHeat(ambient: ambient) * (1 - radiantFraction)
         let perKg = waterHeat * max(0, 373.15 - ambient) + waterLatent
-        // Either the water takes all the heat, or all the water boils:
+        // Part of the water is atomised into drops the cloud carries; of the
+        // rest, either the water takes all the heat, or all of it boils:
         // explicitly, so that no rounding residue is left as heat.
-        let boiled = heat <= water * perKg ? heat / perKg : water
-        let left = heat <= water * perKg ? 0 : heat - water * perKg
+        let atomised = SprayDrops.atomisedShare * water, boilable = water - atomised
+        let boiled = heat <= boilable * perKg ? heat / perKg : boilable
+        let left = heat <= boilable * perKg ? 0 : heat - boilable * perKg
+        f.spray = atomised
+        f.drops = atomised / SprayDrops.mass(diameter: SprayDrops.diameter)
         f.momentum = momentum
         f.buoyancy = 9.80665 * left / (rho * airHeat * ambient)
         f.heat = left
@@ -321,6 +329,10 @@ public struct GroundCloud: Equatable {
         public var soot = 0.0
         public var air = 0.0
         public var vapour = 0.0
+        /// The deluge's spray it carries (`SprayDrops`): kg of liquid water,
+        /// and how many drops.
+        public var spray = 0.0
+        public var drops = 0.0
         /// The jet's last fluxes: its momentum flux and buoyancy flux.
         public var jet: (momentum: Double, buoyancy: Double) = (0, 0)
         /// Everything it was fed at the last step (`fluxes`).
@@ -339,8 +351,10 @@ public struct GroundCloud: Equatable {
         public var rise: Double { volume > 0 ? momentum / volume : 0 }
         /// Its top, m above the deck.
         public var top: Double { centre.z + radius }
+        /// Its spray's mass-mean diameter, m.
+        public var sprayDiameter: Double { SprayDrops.diameter(mass: spray, count: drops) }
         /// What it carries scaled by `k`: its exhaust, water, smoke, soot,
-        /// air, vapour and buoyancy (its shape and motion kept).
+        /// air, vapour, spray and buoyancy (its shape and motion kept).
         public mutating func scale(_ k: Double) {
             exhaust *= k
             water *= k
@@ -348,6 +362,8 @@ public struct GroundCloud: Equatable {
             soot *= k
             air *= k
             vapour *= k
+            spray *= k
+            drops *= k
             buoyancy *= k
         }
 
@@ -361,7 +377,8 @@ public struct GroundCloud: Equatable {
             a.kind == b.kind && a.front == b.front && a.centre == b.centre && a.volume == b.volume
                 && a.momentum == b.momentum && a.buoyancy == b.buoyancy && a.exhaust == b.exhaust
                 && a.water == b.water && a.smoke == b.smoke && a.soot == b.soot && a.air == b.air
-                && a.vapour == b.vapour && a.jet.momentum == b.jet.momentum && a.jet.buoyancy == b.jet.buoyancy
+                && a.vapour == b.vapour && a.spray == b.spray && a.drops == b.drops
+                && a.jet.momentum == b.jet.momentum && a.jet.buoyancy == b.jet.buoyancy
                 && a.feed == b.feed && a.start == b.start && a.drift == b.drift && a.velocity == b.velocity
         }
     }
@@ -474,6 +491,37 @@ public struct GroundCloud: Equatable {
             l.water += f.water * h
             l.smoke += f.smoke * h
             l.soot += f.soot * h
+            l.spray += f.spray * h
+            l.drops += f.drops * h
+            // Its spray evaporates (or grows) at the cloud's mean state: its
+            // heat over its volume above the air, its vapour (the boiled
+            // water, the exhaust's own, its air's) against saturation there.
+            // What evaporates is its water's; the heat it takes, its
+            // buoyancy's. Its drops, fed fresh, are of every age: their
+            // count falls as the oldest are gone, N over a fresh drop's
+            // life (a population closure, L: fed steadily it holds 0.3 of
+            // the feed over a life, against an exact 0.4, at two thirds of
+            // the fresh diameter), and the rest evaporate at their mean
+            // diameter's rate.
+            if l.spray > 0, l.drops > 0, l.volume > 0 {
+                let a = Self.air(profile, at: l.centre.z, deckHeight: deckHeight, wind: wind)
+                let t = a.temperature + l.heat(density: a.rho, ambient: a.temperature)
+                    / (a.rho * GroundCloud.airHeat * l.volume)
+                let vapour = (l.water + LaunchCloudOptics.exhaustWater * l.exhaust + l.vapour) / l.volume
+                let s = vapour * SprayDrops.vapourConstant * t / MoistAir.saturationPressure(t)
+                let fresh = SprayDrops.diameter
+                let shrink = -SprayDrops.squaredDiameterRate(diameter: fresh, temperature: t, pressure: a.pressure,
+                                                             saturation: s)
+                if shrink > 0 { l.drops *= max(0, 1 - h * shrink / (fresh * fresh)) }
+                let d = SprayDrops.evolve(diameter: l.sprayDiameter, temperature: t, pressure: a.pressure, saturation: s,
+                                          time: h)
+                let after = d > 0 ? l.drops * SprayDrops.mass(diameter: d) : 0
+                let gone = l.spray - after
+                l.spray = after
+                if d <= 0 { l.drops = 0 }
+                l.water += gone
+                l.buoyancy -= 9.80665 * MoistAir.latentHeat(t) * gone / (a.rho * GroundCloud.airHeat * a.temperature)
+            }
             // The air it takes in, and its vapour: round it at its height, and
             // at the ground where the jet entrains it.
             let q = vapour.specificHumidity(height: l.centre.z, temperature: air.temperature, pressure: air.pressure)

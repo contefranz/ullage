@@ -116,8 +116,9 @@ final class GroundCloudTests: XCTestCase {
     }
 
     // The deck's wall jet carries the heat its cloud gets: the deck share's
-    // once its share of the deck's 50,000 gpm has boiled (with 30 % of the
-    // exhaust on the deck, about 7 % of that heat), and its eddies are that
+    // once its share of the deck's 50,000 gpm has boiled, the half not
+    // atomised into spray (with 30 % of the exhaust on the deck, about 3.5 %
+    // of that heat), and its eddies are that
     // much less hot than they would be dry. From 40 m off the axis (the
     // envelope of a stack some way up), below the 2,000 K cap: nearer, at
     // the ML's opening, the volume is too small for the heat and both are
@@ -134,9 +135,10 @@ final class GroundCloudTests: XCTestCase {
         let d = LaunchEffects.deckJet(dry, from: r0, density: rho, ambient: ambient)
         let left = GroundCloud.fluxes(wet, lobe: .deck, density: rho, ambient: ambient).heat
         let all = GroundCloud.fluxes(dry, lobe: .deck, density: rho, ambient: ambient).heat
-        let boiled = wet.deckWater * wet.deck * (GroundCloud.waterHeat * (373.15 - ambient) + GroundCloud.waterLatent)
+        let boiled = (1 - SprayDrops.atomisedShare) * wet.deckWater * wet.deck
+            * (GroundCloud.waterHeat * (373.15 - ambient) + GroundCloud.waterLatent)
         XCTAssertEqual(all - left, boiled, accuracy: 1e-9 * all)
-        XCTAssertEqual(1 - left / all, 0.07, accuracy: 0.02)
+        XCTAssertEqual(1 - left / all, 0.035, accuracy: 0.01)
         // The excess is the heat over the volume's heat capacity.
         XCTAssertLessThan(d.temperature, 2_000, "below the cap")
         XCTAssertLessThan(w.temperature, d.temperature)

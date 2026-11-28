@@ -352,6 +352,9 @@ public struct GroundCloudField: Equatable {
         /// water it boiled, start smoke and soot, and its heat above the air
         /// (J).
         public var exhaust = 0.0, water = 0.0, smoke = 0.0, soot = 0.0, heat = 0.0
+        /// The deluge's spray it carries (`SprayDrops`), kg of liquid water,
+        /// and its mass-mean diameter, m.
+        public var spray = 0.0, sprayDiameter = 0.0
         /// The specific humidity of the air it carries (its lobe's
         /// entrained air's, or the ground's for a jet).
         public var airHumidity = 0.0
@@ -364,8 +367,10 @@ public struct GroundCloudField: Equatable {
         public var norm = 0.0
 
         /// Everything it carries from the pad, kg: the exhaust, the water
-        /// and the start smoke (the soot is in them).
-        public var source: Double { exhaust + water + smoke }
+        /// (vapour and spray) and the start smoke (the soot is in them).
+        public var source: Double { exhaust + water + smoke + spray }
+        /// Its spray's extinction cross-section, m².
+        public var sprayExtinction: Double { spray * SprayDrops.massExtinction(diameter: sprayDiameter) }
         /// All the water it brings, kg: the deluge's, the exhaust's own and
         /// what the exhaust's hydrogen makes burning (`LaunchCloudOptics.exhaustWater`).
         public var totalWater: Double { water + LaunchCloudOptics.exhaustWater * exhaust }
@@ -859,6 +864,8 @@ public struct GroundCloudField: Equatable {
         cloud.water = l.water
         cloud.smoke = l.smoke
         cloud.soot = l.soot
+        cloud.spray = l.spray
+        cloud.sprayDiameter = l.sprayDiameter
         cloud.heat = l.heat(density: centreAir.rho, ambient: centreAir.temperature)
         cloud.airHumidity = l.air > 0 ? l.vapour / l.air : centreAir.humidity
         cloud.flux = l.rise
@@ -867,20 +874,22 @@ public struct GroundCloudField: Equatable {
         // What the lobe can give its jet and stem of `time` s of the feed's
         // flow, of each thing it carries: all of it, or what leaves the
         // cloud `head` of what it holds (each thing apart).
-        struct Take { var exhaust = 1.0, water = 1.0, smoke = 1.0, soot = 1.0, heat = 1.0 }
+        struct Take { var exhaust = 1.0, water = 1.0, smoke = 1.0, soot = 1.0, heat = 1.0, spray = 1.0 }
         func take(time: Double, head: Double) -> Take {
             func s(_ rate: Double, _ held: Double) -> Double {
                 rate > 0 && time > 0 ? min(1, max(0, (1 - head) * held / (rate * time))) : 1
             }
             return Take(exhaust: s(f.exhaust, cloud.exhaust), water: s(f.water, cloud.water),
-                        smoke: s(f.smoke, cloud.smoke), soot: s(f.soot, cloud.soot), heat: s(f.heat, max(cloud.heat, 0)))
+                        smoke: s(f.smoke, cloud.smoke), soot: s(f.soot, cloud.soot), heat: s(f.heat, max(cloud.heat, 0)),
+                        spray: s(f.spray, cloud.spray))
         }
         // The seconds of the feed's flow the cloud can give of each thing,
         // keeping `head` of what it holds.
         func allowance(head: Double) -> Take {
             func s(_ rate: Double, _ held: Double) -> Double { rate > 0 ? max(0, (1 - head) * held / rate) : .infinity }
             return Take(exhaust: s(f.exhaust, cloud.exhaust), water: s(f.water, cloud.water),
-                        smoke: s(f.smoke, cloud.smoke), soot: s(f.soot, cloud.soot), heat: s(f.heat, max(cloud.heat, 0)))
+                        smoke: s(f.smoke, cloud.smoke), soot: s(f.soot, cloud.soot), heat: s(f.heat, max(cloud.heat, 0)),
+                        spray: s(f.spray, cloud.spray))
         }
         // The share of `time` s of the flow each thing gives out of what is
         // left of `can` once `used` s of it have gone, at most `lead`'s (no
@@ -888,7 +897,8 @@ public struct GroundCloudField: Equatable {
         func share(_ time: Double, of can: Take, used: Take, lead: Double = 1) -> Take {
             func s(_ c: Double, _ u: Double) -> Double { time > 0 ? min(lead, 1, max(0, c - u) / time) : 0 }
             return Take(exhaust: s(can.exhaust, used.exhaust), water: s(can.water, used.water),
-                        smoke: s(can.smoke, used.smoke), soot: s(can.soot, used.soot), heat: s(can.heat, used.heat))
+                        smoke: s(can.smoke, used.smoke), soot: s(can.soot, used.soot), heat: s(can.heat, used.heat),
+                        spray: s(can.spray, used.spray))
         }
         // Moves `time` s of the feed's flow, `k` of each thing, from the
         // cloud into `p`.
@@ -898,11 +908,16 @@ public struct GroundCloudField: Equatable {
             p.smoke = f.smoke * t * k.smoke
             p.soot = f.soot * t * k.soot
             p.heat = f.heat * t * k.heat
+            // The jets carry the spray as atomised (their transit, a second
+            // or less, a few per cent of its life: L).
+            p.spray = f.spray * t * k.spray
+            p.sprayDiameter = SprayDrops.diameter
             cloud.exhaust -= p.exhaust
             cloud.water -= p.water
             cloud.smoke -= p.smoke
             cloud.soot -= p.soot
             cloud.heat -= p.heat
+            cloud.spray -= p.spray
         }
 
         switch l.kind {
@@ -928,7 +943,7 @@ public struct GroundCloudField: Equatable {
             guard integral > 0 else { break }
             jet.norm = 1 / integral
             let jetTime = k * integral
-            let given = share(jetTime, of: can, used: Take(exhaust: 0, water: 0, smoke: 0, soot: 0, heat: 0))
+            let given = share(jetTime, of: can, used: Take(exhaust: 0, water: 0, smoke: 0, soot: 0, heat: 0, spray: 0))
             carry(&jet, time: jetTime, given)
             primitives.append(jet)
             // The stem, from the jet's end up into its cloud: its mass per
@@ -954,7 +969,8 @@ public struct GroundCloudField: Equatable {
                     p.along(s) / pow(s + v, 1.0 / 3) / Self.plumeSpeed(buoyancy: f.buoyancy, height: s + v)
                 }
                 let used = Take(exhaust: jetTime * given.exhaust, water: jetTime * given.water,
-                                smoke: jetTime * given.smoke, soot: jetTime * given.soot, heat: jetTime * given.heat)
+                                smoke: jetTime * given.smoke, soot: jetTime * given.soot, heat: jetTime * given.heat,
+                                spray: jetTime * given.spray)
                 let lead = share(stemTime, of: can, used: used).exhaust
                 let stemGiven = share(stemTime, of: can, used: used, lead: lead)
                 if stemTime > 0, lead > 1e-9 {
@@ -1016,15 +1032,17 @@ public struct GroundCloudField: Equatable {
 
     // MARK: Totals
 
-    /// The field's totals: kg of exhaust, water, smoke and soot, and J.
-    public var totals: (exhaust: Double, water: Double, smoke: Double, soot: Double, heat: Double) {
-        var t = (inPlume.exhaust, inPlume.water, inPlume.smoke, inPlume.soot, inPlume.heat)
+    /// The field's totals: kg of exhaust, water (vapour), smoke and soot, J,
+    /// and kg of spray.
+    public var totals: (exhaust: Double, water: Double, smoke: Double, soot: Double, heat: Double, spray: Double) {
+        var t = (inPlume.exhaust, inPlume.water, inPlume.smoke, inPlume.soot, inPlume.heat, inPlume.spray)
         for p in primitives {
             t.0 += p.exhaust
             t.1 += p.water
             t.2 += p.smoke
             t.3 += p.soot
             t.4 += p.heat
+            t.5 += p.spray
         }
         return t
     }
@@ -1040,10 +1058,14 @@ public struct GroundCloudField: Equatable {
         public var airHumidity = 0.0
         public var temperature = 0.0
         public var condensate = 0.0
+        /// The deluge's spray there, kg/m³, and its extinction (1/m): liquid
+        /// out of equilibrium, apart from the condensate.
+        public var spray = 0.0, sprayExtinction = 0.0
 
         /// For `LaunchCloudOptics`.
         public var content: LaunchCloudOptics.Content {
-            LaunchCloudOptics.Content(condensate: condensate, soot: soot, temperature: temperature)
+            LaunchCloudOptics.Content(condensate: condensate, soot: soot, temperature: temperature,
+                                      sprayExtinction: sprayExtinction)
         }
     }
 
@@ -1058,6 +1080,8 @@ public struct GroundCloudField: Equatable {
             s.water += prim.totalWater * d
             s.soot += prim.soot * d
             s.heat += prim.heat * d
+            s.spray += prim.spray * d
+            s.sprayExtinction += prim.sprayExtinction * d
             let w = prim.share(at: p)
             shares += w
             humid += w * prim.airHumidity

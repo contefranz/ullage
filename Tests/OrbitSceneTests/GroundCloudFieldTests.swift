@@ -48,11 +48,11 @@ final class GroundCloudFieldTests: XCTestCase {
         GroundCloudField(c, at: zero + range, air: air, deckHeight: deck, handover: handover)
     }
 
-    /// GroundCloud's totals: exhaust, water (boiled and the exhaust's),
-    /// smoke, soot and heat.
+    /// GroundCloud's totals: exhaust, water (boiled and evaporated), smoke,
+    /// soot, heat and spray.
     static func totals(_ c: GroundCloud, field f: GroundCloudField)
-        -> (exhaust: Double, water: Double, smoke: Double, soot: Double, heat: Double) {
-        var t = (0.0, 0.0, 0.0, 0.0, 0.0)
+        -> (exhaust: Double, water: Double, smoke: Double, soot: Double, heat: Double, spray: Double) {
+        var t = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
         for l in c.state(at: f.epoch).lobes {
             let a = f.ambient(height: l.centre.z)
             t.0 += l.exhaust
@@ -60,6 +60,7 @@ final class GroundCloudFieldTests: XCTestCase {
             t.2 += l.smoke
             t.3 += l.soot
             t.4 += l.heat(density: a.rho, ambient: a.temperature)
+            t.5 += l.spray
         }
         return t
     }
@@ -128,7 +129,8 @@ final class GroundCloudFieldTests: XCTestCase {
         return sum * dr * (2 * .pi / Double(nphi)) * dz
     }
 
-    // The field carries GroundCloud's exhaust, water, smoke, soot and heat:
+    // The field carries GroundCloud's exhaust, water, smoke, soot, heat and
+    // spray:
     // its primitives' contents (and what P2 draws) add up to the clouds',
     // and each primitive's shape integrates to one over the space it fills
     // (its image in the ground folded back), so the medium holds them
@@ -141,7 +143,7 @@ final class GroundCloudFieldTests: XCTestCase {
             let want = Self.totals(c, field: f), got = f.totals
             for (name, a, b) in [("exhaust", got.exhaust, want.exhaust), ("water", got.water, want.water),
                                  ("smoke", got.smoke, want.smoke), ("soot", got.soot, want.soot),
-                                 ("heat", got.heat, want.heat)] {
+                                 ("heat", got.heat, want.heat), ("spray", got.spray, want.spray)] {
                 XCTAssertEqual(a, b, accuracy: 1e-9 * max(abs(b), 1), "T\(t) s: \(name)")
             }
             // Integrated over space, as the renderer meets them.
@@ -153,8 +155,8 @@ final class GroundCloudFieldTests: XCTestCase {
                 integrated.soot += p.soot * i
                 integrated.heat += p.heat * i
             }
-            XCTAssertEqual(integrated.source, want.exhaust + want.water + want.smoke,
-                           accuracy: 0.01 * (want.exhaust + want.water + want.smoke), "T\(t) s")
+            let all = want.exhaust + want.water + want.smoke + want.spray
+            XCTAssertEqual(integrated.source, all, accuracy: 0.01 * all, "T\(t) s")
             XCTAssertEqual(integrated.soot, want.soot, accuracy: 0.01 * want.soot, "T\(t) s")
             XCTAssertEqual(integrated.heat, want.heat, accuracy: 0.01 * abs(want.heat), "T\(t) s")
         }

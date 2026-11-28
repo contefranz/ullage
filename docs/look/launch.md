@@ -332,6 +332,41 @@ L(T) q_c (`MoistAir.adjust`). Saturation over water is Wagner and Pruss's
 (IAPWS-95 within 0.01 %, H), Murphy and Koop's below the triple point. This
 replaces P4's "all of the water condensed" (L).
 
+**The spray** (`SprayDrops`, decision 10). Half the deluge's water (L) is
+atomised into drops that the clouds carry; the rest boils where the
+exhaust strikes it, as far as the heat goes.
+- Their size as atomised is 100 µm in mass-mean diameter: the S-IC test
+  stand's deluge spray in its pre-firing flow tests at MTF (CR-61357 §XV,
+  M). The exhaust's impingement makes them smaller, it notes. The
+  Shuttle's atomised fallout drops (TP-2258: 200 µm mode, 300 µm mass
+  mean) bound them above.
+- The atomised share has no source. CR-61357 records that test stand
+  personnel held that part of the water was atomised and did not enter the
+  cloud, and assumes it all vaporised; TP-2258 calls the division "under
+  study".
+- They evaporate at each cloud's mean state (its heat over its volume, its
+  vapour against saturation) at the psychrometric rate (Rogers and Yau
+  1989, eq. 7.18), ventilated as they fall at their terminal speed
+  (Pruppacher and Klett 1997; Gunn and Kinzer 1949). What evaporates
+  becomes the cloud's vapour and takes its latent heat from the cloud's
+  buoyancy. A cloud's drops are of every age: their count falls as the
+  oldest are gone, N over a fresh drop's life (a population closure, L).
+- Their extinction is geometric, 30 m²/kg at 100 µm; albedo 1, a large
+  drop's asymmetry, 0.87 (Hansen and Travis 1974).
+- They fall at 0.27 m/s, far slower than the clouds rise: no fallout (L).
+
+The check: CR-61357's own reckoning, that at 300 K and 50 % humidity a
+100 µm drop "will evaporate before it falls 3.048 meters". The model's falls
+2.12 m in 16.1 s.
+
+What it shows: in clouds tens of kelvin above the air, 100 µm drops are
+gone in two or three seconds. The near-pad cloud holds liquid water from
+the start, but a faint veil: a chord through the trench's north cloud is
+about 0.1 deep in spray from T−2 to T+24 s, the deck's at most 0.6 from T+6
+to T+23.5 s. The depth goes as the atomised share times the diameter: an
+opaque veil would take the Shuttle's 300 µm drops with all the water
+atomised, or the steam left unmixed with the exhaust's heat (not modelled).
+
 **Humidity** (`LaunchHumidity`, decisions 6 and 11).
 - At the surface, TM X-64796's observation for AS-506 (Table 1, seq. 145):
   29.4 °C and 73 % at 10.203 N/cm². That gives 18.8 g/kg and a dew point of

@@ -237,6 +237,13 @@ Approved 2026-11-28; the M2 flight-controls increment (#100-#102) is merged (mai
 8. Plume look: accepted as described; the Burke-Schumann flame sheet later.
 9. "Jet streams": both the trench jets (LR4) and the trail (LR5), which the minimum round covers.
 
+Franz, 2026-11-28, on the coordinator's three recommendations from LR4's
+condensate study: "Yes, all three".
+
+10. Spray drops: the deluge's water atomised into drops of about 100-300 µm, carried in the clouds and evaporating at their own rate, so the near-pad cloud holds liquid water from the start (LR4, `SprayDrops`). Unmixed steam only if the veil needs it.
+11. Humidity: IGRA v2 station 74794's sounding for 16 July 1969, the nearest to 13:32 UTC (14 UTC), replaces the 1983 RRA's July means aloft; the extracted sounding and the script that extracts it are committed (`tools/data/igra2_usm00074794_1969071614.csv`, `tools/extract_igra_sounding.py`).
+12. Soot: low near the pad, where the dense air burns it out (Maloney et al. 2022), more with altitude, where afterburning weakens: one model of the surviving soot against altitude, LR5's (`KeroseneSoot`), which the pad cloud and the trench jets read at their height. P2's value until it lands.
+
 ## 6. Risks and later
 
 - Plumes stay over plan.md's re-baselined 2.1 ms pad line: 3.2-3.4× at the ML base from T+4.9 to about T+7 s (6.8-7.2 ms), and 1.8-3.1× at max-Q and staging (3.8-6.5 ms). R7 must cut them.
