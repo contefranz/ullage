@@ -250,7 +250,7 @@ final class TrailChainTests: XCTestCase {
     ///   phase sets most of what is left (the ramp's corners sampled, of
     ///   order h²/(σ 2w): at worst over the eight phases 6.8 % at T+19.5 s,
     ///   a 41 m window, 4.8 % at 30 s, 3.0 % at 60 s, 1.7 % at 75 s and
-    ///   0.44 % at 120 s); the column falling across the window (the ramp
+    ///   0.45 % at 120 s); the column falling across the window (the ramp
     ///   seen through σ along a falling column is R less about σ² f′ τ′/τ,
     ///   f′ = 1/2w) the rest.
     /// - As PR1's puffs were held: P2's faded field and the trail over P2's

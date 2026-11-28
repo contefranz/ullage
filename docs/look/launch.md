@@ -201,7 +201,7 @@ media above) in R6's volumes layer. PR1's puffs are retired.
   detail):
   - P2's 1 − R and the trail's realised weight (its nodes as if each held
     all of the exhaust) sum to one within 6.8 % at T+19.5 s (a 41 m
-    window), 4.8 % at 30 s, 3.0 % at 60 s, 1.7 % at 75 s and 0.44 % at
+    window), 4.8 % at 30 s, 3.0 % at 60 s, 1.7 % at 75 s and 0.45 % at
     120 s, the worst over the phases: the lattice's phase sets most of
     what is left (the ramp's corners sampled a spacing apart, of order
     h²/(σ 2w)), the column falling across a short window (σ² f′ τ′/τ) the
@@ -210,7 +210,7 @@ media above) in R6's volumes layer. PR1's puffs are retired.
     window (as PR1's puffs were held, 0.81 ± 0.07 at T+60 s over eight
     seeds), that faded to (1 − R) + s R with s the trail's share there:
     0.942-0.999 at T+19.5 s (s 0.13-0.16), 0.950-1.010 at 30 s,
-    0.970-1.016 at 60 s, 0.979-1.008 at 75 s and 0.995-1.059 at 120 s.
+    0.969-1.016 at 60 s, 0.979-1.008 at 75 s and 0.995-1.073 at 120 s.
   - Before about T+18.9 s there is no joint: the trail holds none of the
     exhaust while the exits are under the fountain's penetration, about
     400 m of climb, and all of it once they clear its reach (from about
