@@ -62,7 +62,7 @@ final class TrailChainTests: XCTestCase {
     /// The times the joint is measured at, each at eight phases of the
     /// node lattice (frames an eighth of its step apart): the first in the
     /// split's ramp, the trail holding part of the exhaust.
-    static let jointTimes = [19.5, 21, 30, 60, 75, 120]
+    static let jointTimes = [19.5, 20, 30, 60, 75, 120]
 
     /// A node the frames laid from T+17 to 30 s, across the split's ramp:
     /// its epoch (T+, s), its share, and what the ground cloud's sources
@@ -87,7 +87,7 @@ final class TrailChainTests: XCTestCase {
                 ramp.append(Laid(t: n.laid - zero, share: n.share, left: 1 - (s.trench + s.deck)))
             }
         }
-        for t in [3.0, 8, 19.5, 21, 30, 60, 75, 120] {
+        for t in [3.0, 8, 19.5, 20, 30, 60, 75, 120] {
             fly(run, to: t, step: 0.5, each: record)
             out.append(snapshot(run, t: t, phase: 0))
             let nodes = run.effects.trail.chain.nodes
@@ -235,35 +235,37 @@ final class TrailChainTests: XCTestCase {
     }
 
     /// The joint seen side-on along the axis, as drawn, from 2.5σ before
-    /// P2's window to 2.5σ past it, at T+19.5 (in the split's ramp), 30,
-    /// 60, 75 and 120 s, each at eight phases of the node lattice: P2's
-    /// merged far field fading out (`PlumeAirflow.trailFade`) and the
-    /// trail's nodes fading in (each young node by where it is in the
+    /// P2's window to 2.5σ past it, at T+19.5 and 20 s (in the split's
+    /// ramp), 30, 60, 75 and 120 s, each at eight phases of the node
+    /// lattice: P2's merged far field handing over the trail's share s
+    /// (`PlumeMember.handoverShare`, within 0.1 of the newest node's) and
+    /// the trail's nodes fading in (each young node by where it is in the
     /// window, with P2's column there), each line's depth through P2's
     /// centreline across the axis; the trail as drawn for no camera
     /// (`TrailChain.media`, no merging) and as the frame draws it for
     /// cameras side-on at 1 and 2.5 km and 45° off the axis at 1, 2 and
     /// 3 km, ahead of the joint and behind it (`TrailChain.lod`).
-    /// - The two fades sum to one: P2's 1 − R and the trail's own, its
-    ///   depth as drawn over the same nodes fully in, unmerged (continued
-    ///   past the newest along its line), the nodes as if each held all of
-    ///   the exhaust (in the ramp each holds its own share, tested apart).
-    ///   Not exactly: the nodes sample the ramp a local spacing apart (seen
-    ///   through σ along 15 m), and across a short window the lattice's
-    ///   phase sets most of what is left (the ramp's corners sampled, of
-    ///   order h²/(σ 2w): at worst over the eight phases 6.8 % at T+19.5 s,
-    ///   a 41 m window, 4.8 % at 30 s, 3.0 % at 60 s, 1.7 % at 75 s and
-    ///   0.45 % at 120 s); the column falling across the window (the ramp
-    ///   seen through σ along a falling column is R less about σ² f′ τ′/τ,
-    ///   f′ = 1/2w) the rest.
+    /// - The two fades sum to one: the handed share's 1 − R ((F − (1 − s)
+    ///   F_own)/s) and the trail's own, its depth as drawn over the same
+    ///   nodes fully in, unmerged (continued past the newest along its
+    ///   line), the nodes as if each held all of the exhaust. Not exactly:
+    ///   the nodes sample the ramp a local spacing apart (seen through σ
+    ///   along 15 m), and across a short window the lattice's phase sets
+    ///   most of what is left (the ramp's corners sampled, of order
+    ///   h²/(σ 2w): at worst over the eight phases 6.8 % at T+19.5 s, a
+    ///   41 m window, 5.8 % at 20 s, 5.0 % at 30 s, 2.5 % at 60 s, 1.6 % at
+    ///   75 s and 0.45 % at 120 s); the column falling across the window
+    ///   (the ramp seen through σ along a falling column is R less about
+    ///   σ² f′ τ′/τ, f′ = 1/2w) the rest.
     /// - As PR1's puffs were held: P2's faded field and the trail over P2's
-    ///   unfaded field, across the window, within 0.85 to 1.15 at every
-    ///   time and phase; with the trail holding a share s of the exhaust
-    ///   (`Node.share`, LR4's ground cloud the rest), over P2's unfaded
-    ///   field faded to (1 − R) + s R, s the trail's own there (its column
-    ///   over the same nodes' holding all of it). Where the trail holds
-    ///   under 5 % (the exits under the fountain's penetration, about 400 m
-    ///   of climb, to T+18.9 s) there is no joint to hold.
+    ///   field ((1 − s) F_own + s: the share not handed over keeping P2's
+    ///   own end), across the window, within 0.85 to 1.15; in the ramp
+    ///   over 0.8, the nodes crossing the window having been laid up to a
+    ///   quarter of a second before at a smaller share than P2 hands over
+    ///   now (0.815 at T+19.5 s). The trail carries what P2 hands over at
+    ///   each node's own share within 0.85 to 1.15 at every time. Where the
+    ///   trail holds under 5 % (the exits under the fountain's penetration,
+    ///   about 400 m of climb, to T+18.85 s) there is no joint to hold.
     /// - Merged for any of the cameras the same: about the joint no node
     ///   fading in is merged, nor a run past its end longer than a third
     ///   of its distance from it (the control, merged as if the joint were
@@ -275,16 +277,22 @@ final class TrailChainTests: XCTestCase {
             var t: Double
             var camera: String
             var worst = 0.0, lowest = Double.infinity, highest = 0.0, phases = 0
+            var carriedLowest = Double.infinity, carriedHighest = 0.0, ramp = false
         }
         var rows: [Row] = []
-        func record(_ t: Double, _ camera: String, worst: Double, lowest: Double, highest: Double) {
+        func record(_ t: Double, _ camera: String, worst: Double, lowest: Double, highest: Double,
+                    carried: (Double, Double), ramp: Bool) {
             if let i = rows.firstIndex(where: { $0.t == t && $0.camera == camera }) {
                 rows[i].worst = max(rows[i].worst, worst)
                 rows[i].lowest = min(rows[i].lowest, lowest)
                 rows[i].highest = max(rows[i].highest, highest)
+                rows[i].carriedLowest = min(rows[i].carriedLowest, carried.0)
+                rows[i].carriedHighest = max(rows[i].carriedHighest, carried.1)
+                rows[i].ramp = rows[i].ramp || ramp
                 rows[i].phases += 1
             } else {
-                rows.append(Row(t: t, camera: camera, worst: worst, lowest: lowest, highest: highest, phases: 1))
+                rows.append(Row(t: t, camera: camera, worst: worst, lowest: lowest, highest: highest, phases: 1,
+                                carriedLowest: carried.0, carriedHighest: carried.1, ramp: ramp))
             }
         }
         for s in Self.fine where Self.jointTimes.contains(s.t) {
@@ -360,9 +368,12 @@ final class TrailChainTests: XCTestCase {
                 }
             }
             let lo = window.lowerBound - 2.5 * sigma, hi = window.upperBound + 2.5 * sigma
-            let samples = (0...60).map { k -> (x: Double, xm: Double, fade: Double, whole: Double, unfaded: Double, own: Double) in
+            let samples = (0...60).map { k
+                -> (x: Double, xm: Double, fade: Double, whole: Double, unfaded: Double, own: Double, local: Double) in
                 let x = lo + (hi - lo) * Double(k) / 60, xm = x - start, unfaded = p2(xm, faded: false)
-                return (x, xm, p2(xm, faded: true) / unfaded, trail(unshared, xm), unfaded, p2(xm, faded: false, own: true) / unfaded)
+                let whole = trail(unshared, xm)
+                return (x, xm, p2(xm, faded: true) / unfaded, whole, unfaded, p2(xm, faded: false, own: true) / unfaded,
+                        whole > 1e-12 ? trail(full, xm) / whole : handed)
             }
             var cameras: [(String, Vec3?, Bool)] = [("no merging", nil, true), ("side-on 1 km", joint + cluster.u * 1_000, true),
                                                      ("side-on 2.5 km", joint + cluster.u * 2_500, true)]
@@ -386,7 +397,7 @@ final class TrailChainTests: XCTestCase {
                                  s.t, s.framed.count, media.count, label, ms))
                     if s.framed.count > 20 { XCTAssertLessThan(media.count, s.framed.count, "T+\(s.t) s: merged far off") }
                 }
-                var worst = 0.0, lowest = Double.infinity, highest = 0.0
+                var worst = 0.0, lowest = Double.infinity, highest = 0.0, carriedLowest = Double.infinity, carriedHighest = 0.0
                 for x in samples {
                     guard x.whole > 1e-6 else {
                         XCTAssertEqual(x.fade, (1 - handed) * x.own + handed, accuracy: 0.015, "T+\(s.t) s, x \(x.x) m: no trail yet")
@@ -396,14 +407,22 @@ final class TrailChainTests: XCTestCase {
                     // The handed share's own fade, 1 − R, against the trail's R.
                     let handedFade = (x.fade - (1 - handed) * x.own) / handed
                     worst = max(worst, abs(1 - handedFade - trail(drawnWhole, x.xm) / x.whole))
-                    // Across the window itself, as PR1's puffs were held.
+                    // Across the window itself, as PR1's puffs were held: P2's
+                    // field and the trail over P2's (its own end on the share
+                    // not handed over); and the trail carrying what P2 hands
+                    // over at each node's own share (in the ramp, the nodes
+                    // crossing the window were laid at a smaller share).
                     if window.contains(x.x) {
                         let total = (x.fade + t / x.unfaded) / ((1 - handed) * x.own + handed)
                         lowest = min(lowest, total)
                         highest = max(highest, total)
+                        let carried = (x.fade + t / x.unfaded) / (x.fade + x.local * (1 - handedFade))
+                        carriedLowest = min(carriedLowest, carried)
+                        carriedHighest = max(carriedHighest, carried)
                     }
                 }
-                record(s.t, label, worst: worst, lowest: lowest, highest: highest)
+                record(s.t, label, worst: worst, lowest: lowest, highest: highest, carried: (carriedLowest, carriedHighest),
+                       ramp: handed < 1)
             }
             if s.phase == 0 {
                 let mid = head.x - start, held = trail(full, mid), all = trail(unshared, mid)
@@ -413,15 +432,19 @@ final class TrailChainTests: XCTestCase {
                              s.t, window.lowerBound, window.upperBound, share, held / all, handed, continuity))
             }
         }
-        print("TrailChainTests: the joint across 8 lattice phases: T+, camera, sum within (worst), P2's faded field and the trail over P2's unfaded field across the window (lowest to highest)")
-        let bound: [Double: Double] = [19.5: 0.07, 21: 0.07, 30: 0.055, 60: 0.03, 75: 0.02, 120: 0.006]
+        print("TrailChainTests: the joint across 8 lattice phases: T+, camera, sum within (worst), P2's faded field and the trail over P2's field across the window (lowest to highest), the trail carrying what P2 hands over (lowest to highest)")
+        let bound: [Double: Double] = [19.5: 0.07, 20: 0.07, 30: 0.055, 60: 0.03, 75: 0.02, 120: 0.006]
         for r in rows {
-            print(String(format: "TrailChainTests:   T+%5.1f s  %-22@ %d phases  %.4f  %.3f to %.3f", r.t, r.camera, r.phases,
-                         r.worst, r.lowest, r.highest))
+            print(String(format: "TrailChainTests:   T+%5.1f s  %-22@ %d phases  %.4f  %.3f to %.3f  %.3f to %.3f", r.t, r.camera,
+                         r.phases, r.worst, r.lowest, r.highest, r.carriedLowest, r.carriedHighest))
             XCTAssertEqual(r.phases, 8, "T+\(r.t) s, \(r.camera)")
             guard !r.camera.hasSuffix("no joint rule") else { continue }
             XCTAssertLessThan(r.worst, bound[r.t] ?? 0, "T+\(r.t) s, \(r.camera)")
-            XCTAssertGreaterThan(r.lowest, 0.85, "T+\(r.t) s, \(r.camera)")
+            XCTAssertGreaterThan(r.carriedLowest, 0.85, "T+\(r.t) s, \(r.camera)")
+            XCTAssertLessThan(r.carriedHighest, 1.15, "T+\(r.t) s, \(r.camera)")
+            // In the ramp the nodes crossing the window hold less than P2
+            // hands over now, a lag of up to a quarter of a second.
+            XCTAssertGreaterThan(r.lowest, r.ramp ? 0.8 : 0.85, "T+\(r.t) s, \(r.camera)")
             XCTAssertLessThan(r.highest, 1.15, "T+\(r.t) s, \(r.camera)")
         }
         let times = Set(rows.map(\.t))

@@ -185,11 +185,19 @@ media above) in R6's volumes layer. PR1's puffs are retired.
   Young nodes in a frame with a live hand-over fade by where their centre
   is in P2's window along P2's axis (exact whatever the vehicle's turning,
   climbing or speeding up does to the window), older ones by their age.
-- **The joint:** P2 fades out as the complement of the line the nodes
-  draw: a linear ramp over the window seen through their σ along it, R =
-  (g(x − a) − g(x − b))/(b − a), g(z) = z Φ(z/σ) + σ φ(z/σ)
-  (`PlumeAirflow.trailFade`), to 2.5σ past the window's end (2e-3 σ/2w of
-  it left). For that to lie within the plume as built, the hand-over's x is
+- **The joint:** P2 hands over the trail's share s of its exhaust
+  (`PlumeMember.handoverShare`, `PlumeClusters.trailShare`: 1 −
+  `PadExhaust.reaching` at the exits' height over the pad and the jets'
+  flow, as the nodes are laid; 1 away from the pad). That share fades out
+  as the complement of the line the nodes draw: a linear ramp over the
+  window seen through their σ along it, R = (g(x − a) − g(x − b))/(b − a),
+  g(z) = z Φ(z/σ) + σ φ(z/σ) (`PlumeAirflow.trailFade`), to 2.5σ past the
+  window's end (2e-3 σ/2w of it left), where it is cut. The rest, LR4's
+  ground cloud's below the jets' reach, keeps P2's own built end: the
+  field fades by (1 − s) F_own + s F_cut (1 − R), and its wall jet along
+  the deck never fades into the trail. Below the reach P2 is then drawn to
+  its own end, as before the trail; the stretch from there down to the
+  ground cloud is LR4's (a descending column, to come). For that to lie within the plume as built, the hand-over's x is
   at most (built − 2.5σ)/1.15: some 30 m nearer the vehicle from T+3 to
   75 s. As it crosses the window a node takes P2's column where it is (its
   cross-section and width, between P2's at the window's start and end,
@@ -200,23 +208,31 @@ media above) in R6's volumes layer. PR1's puffs are retired.
   apart), unmerged and as merged for cameras side-on at 1 and 2.5 km and
   45° off the axis at 1-3 km ahead and behind (all the same: see Level of
   detail):
-  - P2's 1 − R and the trail's realised weight (its nodes as if each held
-    all of the exhaust) sum to one within 6.8 % at T+19.5 s (a 41 m
-    window), 4.8 % at 30 s, 3.0 % at 60 s, 1.7 % at 75 s and 0.45 % at
-    120 s, the worst over the phases: the lattice's phase sets most of
-    what is left (the ramp's corners sampled a spacing apart, of order
-    h²/(σ 2w)), the column falling across a short window (σ² f′ τ′/τ) the
-    rest;
-  - P2's faded field and the trail over P2's unfaded field, across the
-    window (as PR1's puffs were held, 0.81 ± 0.07 at T+60 s over eight
-    seeds), that faded to (1 − R) + s R with s the trail's share there:
-    0.942-0.999 at T+19.5 s (s 0.13-0.16), 0.950-1.010 at 30 s,
-    0.969-1.016 at 60 s, 0.979-1.008 at 75 s and 0.995-1.073 at 120 s.
-  - Before about T+18.9 s there is no joint: the trail holds none of the
+  - The handed share's 1 − R and the trail's realised weight (its nodes as
+    if each held all of the exhaust) sum to one within 6.8 % at T+19.5 s
+    (a 41 m window, s 0.49), 5.8 % at 20 s (s 0.85), 5.0 % at 30 s, 2.5 %
+    at 60 s, 1.6 % at 75 s and 0.45 % at 120 s, the worst over the
+    phases: the lattice's phase sets most of what is left (the ramp's
+    corners sampled a spacing apart, of order h²/(σ 2w)), the column
+    falling across a short window (σ² f′ τ′/τ) the rest;
+  - P2's faded field and the trail over P2's field (the share not handed
+    over keeping its own end), across the window (as PR1's puffs were
+    held, 0.81 ± 0.07 at T+60 s over eight seeds): 0.815-0.993 at
+    T+19.5 s, 0.816-0.994 at 20 s, 0.948-1.010 at 30 s, 0.969-1.015 at
+    60 s, 0.981-1.007 at 75 s and 0.995-1.073 at 120 s. In the ramp the
+    nodes crossing the window were laid up to a quarter of a second
+    before, at a smaller share than P2 hands over now (0.44 at the
+    window's middle against 0.49 at T+19.5 s), so the column dips by that
+    lag for about a second; the trail carries what P2 hands over at each
+    node's own share within 0.935-0.997 at T+19.5 s and 0.907-0.997 at
+    20 s.
+  - Before about T+18.85 s there is no joint: the trail holds none of the
     exhaust while the exits are under the fountain's penetration, about
-    400 m of climb, and all of it once they clear its reach (from about
-    T+21.6 s); the nodes between hold the share the ground cloud's sources
-    leave (`testNodesHoldWhatTheGroundCloudLeaves`, to 1e-9).
+    400 m of climb, and all of it once the jets' momentum is spent before
+    the pad (z0, about 500 m, from about T+20.2 s); the nodes between hold
+    the share the ground cloud's sources leave
+    (`testNodesHoldWhatTheGroundCloudLeaves`, to 1e-9: the first at
+    T+18.85 s holding 8.9 %, 11 between 5 and 95 %).
 - **Level of detail** (`TrailChain.lod`): runs of nodes, a power of two
   aligned on their serials, are drawn as one Gaussian (their extinction,
   centre, cross covariance with their centres' scatter, albedo and
