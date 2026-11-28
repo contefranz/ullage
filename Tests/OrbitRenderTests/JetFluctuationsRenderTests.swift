@@ -90,14 +90,16 @@ final class JetFluctuationsRenderTests: XCTestCase {
 
     /// The shader's fluctuating field is the reference's at the same noise:
     /// an F-1 at the pad through its core, shear layer, flame, far field and
-    /// edge, and at 65 km (ballooned, its boundary billowing), five noise
+    /// edge, at 30 km (partly ballooned, v 0.44: the jet's heat and the
+    /// expansion's billows on the same noise) and at 65 km (ballooned, its
+    /// boundary billowing), five noise
     /// values each; within 0.5 % in extinction and 3 % in emitted light. And
     /// the core and the ballooned interior hold still on the GPU too (the
     /// plan's core r.m.s. under 1e-3).
     func testFluctuationsMatchTheReferenceAndTheCoreIsStill() throws {
         let values = [-2.5, -1.0, 0.0, 0.7, 2.0]
         var worstExtinction = 0.0, worstLight = 0.0
-        for altitude in [0.0, 65_000] {
+        for altitude in [0.0, 30_000, 65_000] {
             let m = Self.f1(altitude: altitude)
             let u = PlumeLook.perpendicular(m.axis), v = m.axis.cross(u).normalized
             var state: UInt32 = 21
@@ -235,7 +237,7 @@ final class JetFluctuationsRenderTests: XCTestCase {
     /// in full from 4× on, and the fluctuations keep the mean as they come
     /// in. Each zoom's light in that window with the turbulence over without,
     /// averaged over eight moments, and against 32×'s (at 1× the window is
-    /// 19.5 by 12.2 pixels, its edges weighted; R6's half resolution blurs
+    /// 19.0 by 11.9 pixels, its edges weighted; R6's half resolution blurs
     /// them).
     func testLuminanceHeldOverAZoom() throws {
         let engine = PlumeTestEngine(engine: "F-1", position: [0, 0, 100], altitude: 0, ring: 4, ringRadius: 4.9)

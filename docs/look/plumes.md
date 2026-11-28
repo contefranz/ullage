@@ -327,12 +327,19 @@ tile over that speed (1.28 s for the F-1).
   Each layer's pattern is laid out where the flow carried each point from
   since the layer's birth (one midpoint step back along the decelerating
   jet), so it rides the flow: on the axis 0.99 m against the flow's 1.10 m over 3 ms at 110 m, half-way out 0.43 m against 0.55 m (24 seeds; `PlumeTurbulenceTests`).
-  It is carried at most half-way back to the exit (L): a jet's layers go
-  1-30 % of the way, but a ballooned plume's, carried at the whole exhaust
-  speed for a life longer than their transit, reached the exit and drew its
-  small cells far downstream as thin plates across the jet (`p2-f1-billow`
-  before the limit). Half-way back, where the cells grow as x, they are the
-  local ones.
+  It is carried at most half-way back to the exit by the end of the
+  layer's life, the limit growing with its age (`carryLimit` times its
+  phase, L). Where the flow would carry it further, its pattern moves
+  downstream at half the distance a life, never frozen. A ballooned plume's
+  layers, carried at the whole exhaust speed for a life longer than their
+  transit, reached the exit and drew its small cells far downstream as thin
+  plates across the jet (`p2-f1-billow` before the limit); its billows and
+  the retros' and ullage motors' now move at the limit's pace. A jet's
+  layers reach it in its near field, where the flow carries them more than
+  half the distance from the exit in a life (on the axis and in the inner
+  shear layer out to about 50 m for the F-1): there they move at the
+  limit's pace too, slower than the flow. Beyond, they ride the flow.
+  Half-way back, where the cells grow as x, they are the local ones.
 - **Decaying as a jet's turbulence.** Each octave band of lifetimes (0.12
   ms to 64 s) holds two layers, cross-faded half a life apart and re-seeded
   at each birth with an offset hashed from the band's cycle and the
@@ -467,11 +474,19 @@ a factor of 5-8 in light between neighbouring eddies, the core's mottling.
   fluctuate: its light varies with its soot. The drawn excess is D δ, no
   hotter than the hottest gas, and the light follows it to first order in
   ln B, B(t) e^(bδ), b = D d ln B/dT per channel. Its mean over the
-  rectified fluctuation, the density's with it, has a closed form (one
-  exponential and one Φ a channel), and the light is divided by it, so the
-  mean is kept at the intermittent edge too, where the fluctuation's tail
-  is heavy. (Normalised as for a Gaussian fluctuation, the light ran +28 %
-  at 1.2 R and ×3.5 beyond 1.35 R: review of #110.) Its log-contrast is
+  rectified fluctuation, the density's with it, has a closed form, and the
+  light is divided by it, so the mean is kept at the intermittent edge too,
+  where the fluctuation's tail is heavy. (Normalised as for a Gaussian
+  fluctuation, the light ran +28 % at 1.2 R and ×3.5 beyond 1.35 R: review
+  of #110.) The shader folds Abramowitz and Stegun 7.1.26's exponential
+  into one e^(−τ²/2) shared by Φ(τ), φ(τ) and each channel's tail, two
+  exponentials a channel, seven a sample (eleven before). It is the jet's
+  own gas that fluctuates with its heat, pc · jet · (1 − v) of the profile;
+  a partly ballooned plume's free expansion (v, its billows included,
+  which read the same noise) takes the mean light, so the two shares'
+  means add to the mean field's. (With the light normalised for the whole
+  profile, columns through the F-1 at 30 km, v 0.44, ran +9 to +24 % at
+  1.0-1.3 R, and +3 to +6 % at 45 km: the fix-check of #110.) Its log-contrast is
   held to 1 per unit of the noise in its bluest channel (L): at 1,000-1,600
   K the light's slope is so steep that the noise's one eddy size would draw
   hot eddies tens of times the mean, the blobs again, and the light's mean
@@ -489,12 +504,21 @@ a factor of 5-8 in light between neighbouring eddies, the core's mottling.
   - the mean column through the F-1 at the pad within 2 % of the mean
     field's, side-on at 6-160 m: by day its light and optical depth over
     384 moments (within 0.7 %); at night, beyond the flame, each point's
-    light over the noise's own values (within 1.7 %);
+    light over the field's own distribution (within 0.3 %);
   - the light's mean over a Gaussian noise, point by point, out to 1.42 R:
     within 0.01 % (bound 0.5 %);
   - columns tangent to the far field beyond the flame at 1.2-1.4 R, the
     edge alone: the light's mean within 0.01 % over a Gaussian noise and
-    −0.9 to −2.0 % over the noise's own values (bounds 1 % and 2.5 %);
+    +1.9 to +2.9 % over the field's own distribution (bounds 1 % and
+    3.5 %; L: the volume noise holds more than a Gaussian between 1 and
+    2 σ, so the edge draws a little more). The field's own distribution is
+    the volume noise's histogram over its texels, two layers cross-faded
+    as a band's are; draws through the field had too few distinct eddies
+    for the tail (±3 % between draws of 20,000);
+  - the partly ballooned F-1 (30 km, v 0.44; 45 km, v 0.70): columns
+    through the axis and tangent at 1.0-1.3 R where the heat is drawn,
+    within 0.01 % over a Gaussian noise and +2.8 % at most over the
+    field's own distribution;
   - the heat on its excess: with none (a warm air, the gas at it) the light
     follows the density alone; below the contrast's hold the drawn
     excursion is the excess times the fluctuation; none drawn above the

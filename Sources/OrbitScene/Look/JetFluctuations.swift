@@ -244,13 +244,14 @@ public enum JetFluctuations {
     /// smoke are not): a cost, not a look.
     public static let lightThreshold = 0.02
 
-    /// The light of a gas at mean temperature `t` whose excess `excess` (K)
-    /// over the air follows the exhaust's share, the share's factor 1 + δ
-    /// (δ = s ((n − τ)⁺/E[(n − τ)⁺] − 1), threshold τ, strength s, r.m.s.
-    /// `spread`), the emitting density fluctuating with it. The excess is
-    /// drawn D δ, D the excess or less where the light's log-contrast per
-    /// unit of the noise would pass `lightContrast` (none where the light
-    /// would move by under `lightThreshold` a σ of δ), no hotter than
+    /// The light of a jet's gas at mean temperature `t` whose excess
+    /// `excess` (K) over the air follows the exhaust's share, the share's
+    /// factor 1 + δ (δ = s ((n − τ)⁺/E[(n − τ)⁺] − 1), threshold τ, strength
+    /// s, r.m.s. `spread`), the emitting density fluctuating with it. The
+    /// excess is drawn D δ, D the excess or less where the light's
+    /// log-contrast per unit of the noise would pass `lightContrast` (none
+    /// where the light would move by under `lightThreshold` a σ of δ, times
+    /// `share`, the jet's share of the gas there), no hotter than
     /// `hottest`; the light follows it to first order in ln B, B(t) e^(b δ),
     /// b = D d ln B/dT per channel, divided by the mean of (1 + δ) e^(b δ)
     /// over a Gaussian n, closed form for the rectified Gaussian:
@@ -260,11 +261,11 @@ public enum JetFluctuations {
     /// heavy. Returns the drawn temperature, D's share of the excess and the
     /// factor on B(t) per channel.
     public static func heatLight(temperature t: Double, excess: Double, hottest: Double, strength s: Double,
-                                 threshold tau: Double, spread: Double, delta: Double)
+                                 threshold tau: Double, spread: Double, share: Double = 1, delta: Double)
         -> (kelvin: Double, drawn: Double, light: Photometry.RGB) {
         guard s > 0, spread > 0, excess > 0 else { return (t, 0, Photometry.RGB(1, 1, 1)) }
         let slope = logSlope(t)
-        let green = slope.g * excess * spread
+        let green = slope.g * excess * spread * share
         guard green > lightThreshold else { return (t, 0, Photometry.RGB(1, 1, 1)) }
         let mu = positivePart(threshold: tau), below = normalCDF(tau)
         // The bluest channel's log-contrast per unit of the noise, b s/μ.

@@ -126,8 +126,15 @@ public enum PlumeTurbulence {
     /// with r½ = R/2.
     public static let profileShape = 4 * log(2.0)
     /// How far back towards the exit a layer's pattern is carried, at most,
-    /// over the distance from it: half (L). A jet's layers are carried 1-30 %
-    /// of it; a ballooned plume's would reach the exit and beyond.
+    /// over the distance from it, by the end of its life: half (L), growing
+    /// with its age (the limit times its phase), so that where the flow
+    /// would carry it further its pattern moves at half the distance a
+    /// life, not frozen. A ballooned plume's layers would otherwise reach
+    /// the exit and beyond (its small cells drawn downstream as plates). A
+    /// jet's reach it in its near field, where the flow carries them more
+    /// than half the distance from the exit in a life (the axis and the
+    /// inner shear layer to about 50 m for the F-1), and ride the flow
+    /// beyond.
     public static let carryLimit = 0.5
 
     /// The noise's tile: eddies per repeat of the volume noise (its
@@ -428,8 +435,8 @@ public enum PlumeTurbulence {
                 let w = wb * (1 - abs(2 * phase - 1))
                 let age = phase * life
                 // Laid out where the flow carried it from since the layer's
-                // birth, at most half-way back to the exit.
-                let from = x - min(f.x - f.carriedFrom(age: age), carryLimit * x)
+                // birth, at most half-way back to the exit by its death.
+                let from = x - min(f.x - f.carriedFrom(age: age), carryLimit * x * phase)
                 let c = perp / l + m.axis * (eddies(m, atX: from) / stretch)
                 let rotated = Vec3(basis[0].dot(c), basis[1].dot(c), basis[2].dot(c)) / eddiesPerTile
                 let shift = offset(cycle: cycle, band: band, layer: layer) + seedOffset(seed)

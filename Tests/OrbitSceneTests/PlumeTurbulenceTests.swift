@@ -177,6 +177,57 @@ final class PlumeTurbulenceTests: XCTestCase {
         XCTAssertLessThan(shifts[1], 0.75 * shifts[0], "the edge slower than the axis")
     }
 
+    /// A ballooned plume's pattern moves where the flow would carry it past
+    /// the carry's limit (`PlumeTurbulence.carryLimit`, half-way back to
+    /// the exit by a layer's death): the S-IC's F-1 at 65 km, 80 m out,
+    /// carried downstream between two moments late in its bands' lives, at
+    /// least 0.4 of the limit's pace (half the distance a life, each band's
+    /// weighed as the blend weighs it; 0.57 measured, the cross-fade's
+    /// changing weights pulling the correlation's peak back) and far slower
+    /// than the exhaust's flow. A limit fixed at half the distance held
+    /// such layers still once they reached it, here from a fifth of their
+    /// lives (0.13 of the pace measured).
+    func testBallooningPatternMovesAtTheLimit() {
+        let m = member(ApolloExhaust.f1, altitude: 65_000)
+        XCTAssertGreaterThan(m.vacuumBlend, 0.95, "ballooned")
+        let x0 = 80.0
+        let f = PlumeTurbulence.flow(m, at: Vec3(x0, 0, 0))
+        let j = Int(f.band), beta = f.band - Double(j)
+        let life = PlumeTurbulence.life(band: j)
+        // Past the limit: the flow would carry a layer further than
+        // half-way back within a life.
+        XCTAssertGreaterThan(x0 - f.carriedFrom(age: life), 0.5 * x0, "the limit holds here")
+        let dt = 0.03 * life
+        // The limit's pace by band, weighed as the blend weighs the bands.
+        let w0 = 1 - PlumeTurbulence.blend(beta), pace = 0.5 * x0 * dt * (w0 / life + (1 - w0) / (2 * life))
+        let seeds = (1...16).map { UInt32($0) }
+        let line = (0..<120).map { x0 - 15 + 0.25 * Double($0) }
+        let t0 = 40.0 + 0.6 * life
+        let before = seeds.map { seed in line.map { value(m, Vec3($0, 0, 0), t0, seed: seed) } }
+        let step = 0.1
+        let rhos = (0...40).map { k -> Double in
+            var pairs: [(Double, Double)] = []
+            for (i, seed) in seeds.enumerated() {
+                for (n, x) in line.enumerated() {
+                    pairs.append((before[i][n], value(m, Vec3(x + step * Double(k), 0, 0), t0 + dt, seed: seed)))
+                }
+            }
+            return correlation(pairs)
+        }
+        let k = rhos.indices.max { rhos[$0] < rhos[$1] }!
+        var shift = step * Double(k)
+        if k > 0 && k < rhos.count - 1 {
+            let a = rhos[k - 1], b = rhos[k], c = rhos[k + 1]
+            shift += step * 0.5 * (a - c) / (a - 2 * b + c)
+        }
+        let flowCarry = x0 - f.carriedFrom(age: dt)
+        print(String(format: "PlumeTurbulenceTests: ballooned at %.0f m: moved %.2f m in %.4f s (the limit's %.2f m, "
+                     + "the flow's %.1f m), correlation %.2f", x0, shift, dt, pace, flowCarry, rhos[k]))
+        XCTAssertGreaterThan(rhos[k], 0.5)
+        XCTAssertGreaterThan(shift, 0.4 * pace, "moves at the limit's pace")
+        XCTAssertLessThan(shift, 0.3 * flowCarry, "far slower than the flow")
+    }
+
     /// Decays as a jet's turbulence does: following the mean flow, its
     /// correlation's integral to its first zero, the Lagrangian integral
     /// time, is the cross-fade's of the point's two bands as the blend

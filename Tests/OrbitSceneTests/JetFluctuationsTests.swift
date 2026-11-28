@@ -204,19 +204,53 @@ final class JetFluctuationsTests: XCTestCase {
     /// The turbulence's noise as it is drawn (unit variance, nearly a
     /// Gaussian): its values through the F-1's plume at many moments and
     /// seeds.
-    func noiseValues(_ m: PlumeMember, count: Int) -> [Double] {
-        var state: UInt32 = 9
-        var values: [Double] = []
-        while values.count < count {
-            let x = 5 + 200 * ParticleRandom.uniform(&state), r = 1.2 * m.radius(atX: x) * ParticleRandom.uniform(&state)
-            let a = 2 * Double.pi * ParticleRandom.uniform(&state)
-            let bands = PlumeTurbulence.bands(time: 1_000 * ParticleRandom.uniform(&state))
-            if let f = PlumeTurbulence.field([m], at: Vec3(x, r * cos(a), r * sin(a)), bands: bands,
-                                             seed: state, noise: PlumeTurbulence.texel) {
-                values.append(f.noise)
+    /// The volume noise's own distribution, unit variance (over
+    /// `PlumeTurbulence.noiseDeviation`): every other texel of its 128³ a
+    /// channel (its finest octave's cells are 4 texels), histogrammed in
+    /// bins of 0.02, as (value, weight) pairs. Exact for the texture, where
+    /// draws through the field are not: its few eddies in the tail set the
+    /// edge's light, ±3 % between draws of 20,000.
+    static let own: [(value: Double, weight: Double)] = {
+        let n = VolumeNoiseField.size, width = 0.02
+        var counts: [Int: Int] = [:]
+        var total = 0
+        for channel in 0..<2 {
+            for x in stride(from: 0, to: n, by: 2) {
+                for y in stride(from: 0, to: n, by: 2) {
+                    for z in stride(from: 0, to: n, by: 2) {
+                        let v = (2 * VolumeNoiseField.value(x, y, z, channel: channel) - 1) / PlumeTurbulence.noiseDeviation
+                        counts[Int((v / width).rounded()), default: 0] += 1
+                        total += 1
+                    }
+                }
             }
         }
-        return values
+        return counts.keys.sorted().map { (Double($0) * width, Double(counts[$0]!) / Double(total)) }
+    }()
+
+    /// The field's own distribution: a band's two layers cross-faded half a
+    /// life apart, (a n1 + (1 − a) n2)/√(a² + (1 − a)²) with a uniform over
+    /// the life (`PlumeTurbulence.field`), n1 and n2 the noise's own,
+    /// independent (their offsets are hashed apart); at the cross-fade's
+    /// ends a single layer's.
+    static let blended: [(value: Double, weight: Double)] = {
+        let width = 0.02, steps = 20
+        var counts: [Int: Double] = [:]
+        for i in 0..<steps {
+            let a = (Double(i) + 0.5) / Double(steps), norm = (a * a + (1 - a) * (1 - a)).squareRoot()
+            for p in own {
+                for q in own {
+                    counts[Int(((a * p.value + (1 - a) * q.value) / norm / width).rounded()), default: 0]
+                        += p.weight * q.weight / Double(steps)
+                }
+            }
+        }
+        return counts.keys.sorted().map { (Double($0) * width, counts[$0]!) }
+    }()
+
+    /// f's mean over the field's own distribution (`blended`).
+    func overOwn(_ f: (Double) -> Double) -> Double {
+        Self.blended.reduce(0) { $0 + $1.weight * f($1.value) }
     }
 
     /// Plan's test: the mean column through the fluctuating field is the
@@ -227,8 +261,9 @@ final class JetFluctuationsTests: XCTestCase {
     ///   seeds (the mean's standard error reported, under 1 %).
     /// - At night its light is its own, through columns thin enough beyond
     ///   the flame that it is the sum of each point's: each point's mean
-    ///   over the noise's values as drawn (a few hot eddies carry much of it,
-    ///   so whole columns would need thousands of moments).
+    ///   over the field's own distribution (`blended`; a few hot eddies
+    ///   carry much of it, so whole columns would need thousands of
+    ///   moments).
     func testMeanColumnWithinTwoPercent() {
         let m = member(ApolloExhaust.f1, altitude: 0)
         let sun = (direction: Vec3(0.2, 0.3, 0.93).normalized, illuminance: Photometry.sunColor.scaled(by: 1e5))
@@ -271,7 +306,6 @@ final class JetFluctuationsTests: XCTestCase {
             XCTAssertLessThan(error, 0.01, "the mean is known well enough at \(x) m")
         }
         // At night, beyond the flame (thin: its depth under 0.8).
-        let values = noiseValues(m, count: 2_000)
         for x in [90.0, 130, 160] {
             let (from, dir, length) = column(x)
             var light = 0.0, meanLight = 0.0
@@ -280,9 +314,7 @@ final class JetFluctuationsTests: XCTestCase {
                 guard let f = PlumeTurbulence.field([m], at: p, bands: PlumeTurbulence.bands(time: 5), seed: 1,
                                                     noise: PlumeTurbulence.texel) else { continue }
                 meanLight += m.sample(at: p).emission.luminance
-                light += values.reduce(0.0) {
-                    $0 + m.sample(at: p, noise: JetFluctuations.Noise(value: $1, depth: f.depth)).emission.luminance
-                } / Double(values.count)
+                light += overOwn { m.sample(at: p, noise: JetFluctuations.Noise(value: $0, depth: f.depth)).emission.luminance }
             }
             report.append(String(format: "%.0f m at night: light %+.2f %%", x, 100 * (light / meanLight - 1)))
             worst = max(worst, abs(light / meanLight - 1))
@@ -325,12 +357,15 @@ final class JetFluctuationsTests: XCTestCase {
     /// Columns tangent to the F-1's far field beyond its flame at 1.2-1.4 R
     /// (the edge alone, where the fluctuation's tail is heaviest), thin:
     /// each point's light over the noise against the mean field's, within
-    /// 1 % for a Gaussian noise (the closed form is exact) and 2.5 % over
-    /// the noise's own values (the volume noise's tails are lighter than a
-    /// Gaussian's, kurtosis 2.7; −0.9 to −2.0 % measured).
+    /// 1 % for a Gaussian noise (the closed form is exact) and 3.5 % over
+    /// the field's own distribution (`blended`): +1.9 to +2.9 % measured,
+    /// the volume noise holding more than a Gaussian between 1 and 2 σ
+    /// (kurtosis 2.7, its 1 % tails at ±2.2 σ), so the edge, where the
+    /// exhaust is there when the noise is above 1-1.5, draws a little more.
+    /// (Draws of the noise through the field gave −0.9 to −2.0 % at 1,500
+    /// and ±3 % between draws even at 20,000: too few distinct eddies.)
     func testTangentColumnsKeepTheLight() {
         let m = member(ApolloExhaust.f1, altitude: 0)
-        let values = noiseValues(m, count: 1_500)
         var report: [String] = []
         for x in [2.0 * m.flameLength, 3 * m.flameLength] {
             let big = m.radius(atX: x)
@@ -343,18 +378,66 @@ final class JetFluctuationsTests: XCTestCase {
                     let r = (b * b * big * big + y * y).squareRoot()
                     mean += m.sample(x: x, r: r).emission.luminance
                     gaussian += overNoise { m.sample(x: x, r: r, noise: JetFluctuations.Noise(value: $0)).emission.luminance }
-                    drawn += values.reduce(0.0) {
-                        $0 + m.sample(x: x, r: r, noise: JetFluctuations.Noise(value: $1)).emission.luminance
-                    } / Double(values.count)
+                    drawn += overOwn { m.sample(x: x, r: r, noise: JetFluctuations.Noise(value: $0)).emission.luminance }
                 }
                 report.append(String(format: "x %.0f m at %.2f R: Gaussian %+.2f %%, the noise's own %+.2f %%", x, b,
                                      100 * (gaussian / mean - 1), 100 * (drawn / mean - 1)))
                 XCTAssertGreaterThan(mean, 0)
                 XCTAssertEqual(gaussian / mean, 1, accuracy: 0.01, "x \(x) m at \(b) R")
-                XCTAssertEqual(drawn / mean, 1, accuracy: 0.025, "x \(x) m at \(b) R, the noise's own values")
+                XCTAssertEqual(drawn / mean, 1, accuracy: 0.035, "x \(x) m at \(b) R, the noise's own values")
             }
         }
         print("JetFluctuationsTests: tangent columns' light:", report.joined(separator: "; "))
+    }
+
+    /// A partly ballooned F-1 (30 km, v 0.4; 45 km, v 0.7), where the jet's
+    /// gas fluctuates with its heat and the free expansion's billows: the
+    /// columns through the axis and tangent at 1.0-1.3 R, where the heat is
+    /// drawn, keep the mean field's light within 1 % for a Gaussian noise
+    /// and 3.5 % over the field's own distribution (+2.8 % at most measured,
+    /// at 1.3 R; as `testTangentColumnsKeepTheLight`). The heat's light is the jet's
+    /// share's alone, normalised over the jet's factor; the expansion's
+    /// share takes the mean light (with the light normalised for the whole
+    /// profile the columns ran 10-25 % over at 1.0-1.3 R).
+    func testPartlyBallooningColumnsKeepTheLight() {
+        var report: [String] = []
+        for altitude in [30_000.0, 45_000] {
+            let m = member(ApolloExhaust.f1, altitude: altitude)
+            XCTAssertGreaterThan(m.vacuumBlend, 0.3, "partly ballooned at \(altitude) m")
+            XCTAssertLessThan(m.vacuumBlend, 0.85, "its jet still mixing at \(altitude) m")
+            var heated = 0
+            for x in [0.2 * m.length, 0.35 * m.length, 0.5 * m.length] {
+                let big = m.radius(atX: x), e = m.extent(atX: x)
+                // The heat is drawn here: the light per unit of absorption
+                // moves with the noise somewhere across.
+                if (0..<12).contains(where: { i -> Bool in
+                    let r = 1.3 * big * Double(i) / 11
+                    let a = m.sample(x: x, r: r, noise: JetFluctuations.Noise(value: -1)),
+                        b = m.sample(x: x, r: r, noise: JetFluctuations.Noise(value: 2))
+                    return a.absorption > 0 && b.absorption > 0
+                        && abs((b.emission.luminance / b.absorption) / (a.emission.luminance / a.absorption) - 1) > 0.02
+                }) { heated += 1 }
+                for impact in [0.0, 1.0, 1.2, 1.3] {
+                    let half = (max(e * e - impact * impact * big * big, 0)).squareRoot()
+                    var mean = 0.0, gaussian = 0.0, drawn = 0.0
+                    for i in 0..<80 {
+                        let y = -half + 2 * half * (Double(i) + 0.5) / 80
+                        let r = (impact * impact * big * big + y * y).squareRoot()
+                        mean += m.sample(x: x, r: r).emission.luminance
+                        gaussian += overNoise { m.sample(x: x, r: r, noise: JetFluctuations.Noise(value: $0)).emission.luminance }
+                        drawn += overOwn { m.sample(x: x, r: r, noise: JetFluctuations.Noise(value: $0)).emission.luminance }
+                    }
+                    report.append(String(format: "%.0f km (v %.2f) x %.0f m at %.1f R: Gaussian %+.2f %%, own %+.2f %%",
+                                         altitude / 1_000, m.vacuumBlend, x, impact, 100 * (gaussian / mean - 1),
+                                         100 * (drawn / mean - 1)))
+                    XCTAssertGreaterThan(mean, 0)
+                    XCTAssertEqual(gaussian / mean, 1, accuracy: 0.01, "\(altitude) m, x \(x) m at \(impact) R")
+                    XCTAssertEqual(drawn / mean, 1, accuracy: 0.035, "\(altitude) m, x \(x) m at \(impact) R, own values")
+                }
+            }
+            XCTAssertGreaterThan(heated, 1, "the heat is drawn fluctuating at \(altitude) m")
+        }
+        print("JetFluctuationsTests: partly ballooned columns' light:", report.joined(separator: "; "))
     }
 
     /// The heat fluctuates on its excess over the air, not on the absolute

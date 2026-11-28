@@ -435,14 +435,19 @@ public struct PlumeMember: Equatable {
                     * Self.smoothstep(sootBurnout, 1.5 * sootBurnout, x)
             }
             // The mixed heat's excess over the air follows the exhaust's
-            // share, its light's mean kept (`JetFluctuations.heatLight`).
+            // share in the jet's own gas, pc jet (1 − v) of the profile, its
+            // light's mean kept over the jet's factor
+            // (`JetFluctuations.heatLight`); the free expansion's, its
+            // billows included, takes the mean light B(t), so the two
+            // shares' means add to the mean field's.
             var light = Photometry.RGB(1, 1, 1)
-            if spread > 0 {
+            if spread > 0 && profile > 0 {
                 let h = JetFluctuations.heatLight(temperature: t, excess: (1 - burning) * max(t - ambientTemperature, 0),
                                                   hottest: max(t, coreTemperature, flameTemperature),
-                                                  strength: (1 - v) * jetStrength, threshold: jetThreshold,
-                                                  spread: (1 - v) * spread, delta: (1 - v) * (jet - 1))
-                light = h.light
+                                                  strength: jetStrength, threshold: jetThreshold, spread: spread,
+                                                  share: 1 - v, delta: jet - 1)
+                let wj = pcf * (1 - v) / profile
+                light = Photometry.RGB(1 + wj * (h.light.r - 1), 1 + wj * (h.light.g - 1), 1 + wj * (h.light.b - 1))
             }
             add(gasExtinction * rho * cells * burnt, albedo: gasAlbedo, temperature: t, light: light)
         }

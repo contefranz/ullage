@@ -512,9 +512,10 @@ inline float2 plume_noise(const device PlumeMember &m, PlumeFlow f, float3 p, co
             float age = lay.x * life;
             // Laid out where the flow carried it from since the layer's birth
             // (PlumeTurbulence.Flow.carriedFrom: a midpoint step back), at
-            // most half-way back to the exit (PlumeTurbulence.carryLimit).
+            // most half-way back to the exit by its death
+            // (PlumeTurbulence.carryLimit times its phase).
             float mid = xf - 0.5 * age * (f.coflow + e * min(1.0, core / max(xf, 1e-3)));
-            float from = x - min(age * (f.coflow + e * min(1.0, core / max(mid, 1e-3))), 0.5 * x);
+            float from = x - min(age * (f.coflow + e * min(1.0, core / max(mid, 1e-3))), 0.5 * x * lay.x);
             float s = k > 1e-5 ? log(1.0 + k * from / l0) / k : from / l0;
             float4 t = noise.sample(ns, across + along * (s / stretch) + lay.yzw + seedOffset);
             float n = 2.0 * (layer == 0 ? t.r : t.g) - 1.0;
@@ -559,19 +560,17 @@ inline float2 plume_noiseAt(thread PlumeNoiseAt &n, PlumeAsking asking, float3 p
 // mean field's. None in the potential core or within a ballooned plume's
 // boundary, which billows.
 
-// The unit normal's distribution function (Abramowitz and Stegun 7.1.26).
-inline float plume_normalCDF(float z) {
-    float x = abs(z) * 0.70710678, t = 1.0 / (1.0 + 0.3275911 * x);
-    float poly = ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t;
-    float e = 1.0 - poly * exp(-x * x);
-    return z >= 0.0 ? 0.5 * (1.0 + e) : 0.5 * (1.0 - e);
+// Abramowitz and Stegun 7.1.26's polynomial at |z|: the unit normal's tail
+// Φ(-|z|) is half of it times e^(-z²/2).
+inline float plume_normalTail(float z) {
+    float t = 1.0 / (1.0 + 0.3275911 * 0.70710678 * abs(z));
+    return ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t;
 }
 
 // E[(n - t)+] for a unit normal n (JetFluctuations.positivePart): φ(t) and
 // Φ(-t) (Abramowitz and Stegun 7.1.26) share one exponential.
 inline float plume_positivePart(float t) {
-    float e = exp(-0.5 * t * t), x = abs(t) * 0.70710678, s = 1.0 / (1.0 + 0.3275911 * x);
-    float tail = 0.5 * ((((1.061405429 * s - 1.453152027) * s + 1.421413741) * s - 0.284496736) * s + 0.254829592) * s * e;
+    float e = exp(-0.5 * t * t), tail = 0.5 * plume_normalTail(t) * e;
     float upper = t >= 0.0 ? tail : 1.0 - tail;     // Φ(-t)
     return max(0.39894228 * e - t * upper, 1e-12);
 }
@@ -742,28 +741,38 @@ inline void plume_member_t(thread PlumeSample &s, const device PlumeMember &m, i
             float burnt = 1.0;
             if (m.sheath.w > 0.0) { burnt -= 0.75 * m.flame.w * plume_smoothstep(m.sheath.w, 1.5 * m.sheath.w, x); }
             // The mixed heat's excess over the air follows the exhaust's
-            // share (JetFluctuations.heatLight): drawn D δ (the light's
-            // log-contrast held to 1 a unit of the noise in blue; not where it
-            // moves under 2 % a σ), no hotter than the hottest gas,
-            // the light B(t) e^(b δ) to first order in ln B, b = D d ln B/dT,
-            // over its mean for the rectified fluctuation, closed form.
+            // share in the jet's own gas (JetFluctuations.heatLight): drawn
+            // D δ (the light's log-contrast held to 1 a unit of the noise in
+            // blue; not where the light moves under 2 % a σ, the jet's share
+            // of the gas taken), no hotter than the hottest gas, the light
+            // B(t) e^(b δ) to first order in ln B, b = D d ln B/dT, over its
+            // mean for the rectified fluctuation, closed form. The jet's gas
+            // is pc jet (1 - v) of the profile; the free expansion's, its
+            // billows included, takes the mean light, so the shares' means
+            // add to the mean field's.
             float3 light = plume_blackbody(t, pf);
             float excess = (1.0 - burning) * max(t - ta, 0.0), sigma = (1.0 - v) * spread;
             float u = 1.0 / max(t, 300.0);
             float green = -(pf.wienA.g + 2.0 * pf.wienC.g * u) * u * u * excess * sigma;
-            if (MODE == 2 && green > 0.02) {
-                float sj = (1.0 - v) * jetS, u2 = u * u;
-                float perNoise = -(pf.wienA.b + 2.0 * pf.wienC.b * u) * u2 * excess * sj / jetMu;
+            if (MODE == 2 && green > 0.02 && profile > 0.0) {
+                float sj = jetS, u2 = u * u, sm = sj / jetMu;
+                float perNoise = -(pf.wienA.b + 2.0 * pf.wienC.b * u) * u2 * excess * sm;
                 float d = excess * (perNoise > 1.0 ? 1.0 / perNoise : 1.0);
                 float hottest = max(t, max(wall ? m.deckHeat.x : m.gas.z, m.flame.x));
-                float dt = min((1.0 - v) * (jet - 1.0), max(hottest - t, 0.0) / d);
-                // E φ(κ - τ) = φ(τ), the same in every channel; a channel at a
-                // time, few values live.
-                float below = plume_normalCDF(jetT), density = 0.39894228 * exp(-0.5 * jetT * jetT);
+                float dt = min(jet - 1.0, max(hottest - t, 0.0) / d);
+                // The mean, (1 - s)(Φ(τ) + G) + (s/μ)(z G + φ(τ)), G = E Φ(z),
+                // E = e^(κ²/2 - κτ), z = κ - τ, with 7.1.26's exponential
+                // folded: h = e^(-τ²/2) serves Φ(τ) and φ(τ), and G is
+                // E - ½ P(z) h for z ≥ 0, ½ P(z) h below (the exponents add to
+                // -τ²/2); two exponentials a channel, a channel at a time.
+                float h = exp(-0.5 * jetT * jetT), tailT = 0.5 * plume_normalTail(jetT) * h;
+                float shared = (1.0 - sj) * (jetT >= 0.0 ? 1.0 - tailT : tailT) + sm * 0.39894228 * h;
+                float wj = pcf * (1.0 - v) / profile;
                 for (int c = 0; c < 3; c++) {
-                    float b = -(pf.wienA[c] + 2.0 * pf.wienC[c] * u) * u2 * d, kappa = b * sj / jetMu, z = kappa - jetT;
-                    float ecdf = exp(-kappa * jetT + 0.5 * kappa * kappa) * plume_normalCDF(z);
-                    light[c] *= exp(b * (dt + sj)) / ((1.0 - sj) * (below + ecdf) + sj / jetMu * (z * ecdf + density));
+                    float b = -(pf.wienA[c] + 2.0 * pf.wienC[c] * u) * u2 * d, kappa = b * sm, z = kappa - jetT;
+                    float tail = 0.5 * plume_normalTail(z) * h;
+                    float g = z >= 0.0 ? exp(kappa * (0.5 * kappa - jetT)) - tail : tail;
+                    light[c] *= 1.0 + wj * (exp(b * (dt + sj)) / (shared + g * (1.0 - sj + sm * z)) - 1.0);
                 }
             }
             plume_add(s, m.gas.x * rho * cells * burnt, m.gas.y, light, k);
