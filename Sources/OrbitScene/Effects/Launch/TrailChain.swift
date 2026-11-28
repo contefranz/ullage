@@ -170,7 +170,7 @@ public final class TrailChain {
             nodes.append(TrailColumn.Node(
                 laid: t, position: p, tangent: tangent, up: frame.up, wind: wind, spacing: Self.spacing, column: column,
                 coflow: TrailColumn.Coflow(halfWidth: jet.halfWidth, excess: jet.excess, stream: jet.airspeed),
-                heat: heat, air: air, window: 2 * hd.window, acceleration: max(rate, 0)))
+                heat: heat, air: air, window: 2 * hd.window, acceleration: max(rate, 0), windowColumns: hd.windowColumns))
         }
         ahead = s - lengths[m]
         dropFirst(nodes.count - Self.maximumNodes)
@@ -232,7 +232,7 @@ public final class TrailChain {
             let fade = Self.fade(n, age: age, centre: g.centre, window: window)
             guard fade > 0 else { continue }
             g.peakExtinction *= fade
-            let line = n.column.crossSection * fade / (2 * Double.pi * g.sigma.y * g.sigma.z)
+            let line = n.crossSection(age: age) * fade / (2 * Double.pi * g.sigma.y * g.sigma.z)
             items.append((first + i, Drawn(medium: g, linePeak: line)))
         }
         return items

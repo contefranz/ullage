@@ -337,8 +337,9 @@ final class LaunchEffectsTests: XCTestCase {
         var air: AirProfile
         var altitude: Double
         var site: Vec3
-        /// Its extinction, P2's column times its spacing (m²).
-        var extinction: Double { node.column.crossSection * node.spacing }
+        var now: Epoch
+        /// Its extinction now, P2's column times its spacing (m²).
+        var extinction: Double { node.crossSection(age: now - node.laid) * node.spacing }
     }
 
     func trail(_ run: Run, axes: Mat3) throws -> [Laid] {
@@ -346,7 +347,8 @@ final class LaunchEffectsTests: XCTestCase {
         let a = try XCTUnwrap(o.anchors.first { $0.id == pad }?.frame)
         let air = try XCTUnwrap(a.airProfile.map { o.airProfiles[$0] })
         return run.effects.trail.chain.nodes.map { n in
-            Laid(node: n, frame: a, air: air, altitude: a.altitude(of: n.position), site: axes.transposed * n.position)
+            Laid(node: n, frame: a, air: air, altitude: a.altitude(of: n.position), site: axes.transposed * n.position,
+                 now: run.sim.time)
         }
     }
 

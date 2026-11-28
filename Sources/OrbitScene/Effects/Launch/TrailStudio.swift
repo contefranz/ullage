@@ -61,8 +61,11 @@ public enum TrailStudio {
             let count = Double((e.centre || e.ring == 0 ? 1 : 0) + e.ring)
             return s + count * e.flowFraction * (ApolloExhaust.byTableRow[e.engine]?.ratedFlow ?? 0)
         }
-        let column = PlumeAirflow.column(merged, atX: h.x - (merged.exit - cluster.origin).dot(cluster.axis),
-                                         lineDensity: flow / v)
+        let offset = (merged.exit - cluster.origin).dot(cluster.axis)
+        let column = PlumeAirflow.column(merged, atX: h.x - offset, lineDensity: flow / v)
+        func columnAt(_ x: Double) -> PlumeAirflow.Column {
+            PlumeAirflow.column(merged, atX: x - offset, lineDensity: flow / v)
+        }
         // The studio anchor's axes from the world's.
         let back = Mat3(columns: frame.east, frame.north, frame.up).transposed
         func local(_ p: Vec3) -> Vec3 { back * (p - frame.origin) }
@@ -85,7 +88,8 @@ public enum TrailStudio {
         let probe = TrailColumn.Node(laid: now, position: start, tangent: tangent, up: up, wind: wind,
                                      spacing: TrailChain.spacing, column: column,
                                      coflow: TrailColumn.Coflow(halfWidth: jet.halfWidth, excess: jet.excess, stream: v),
-                                     heat: heat, air: air, window: 2 * h.window)
+                                     heat: heat, air: air, window: 2 * h.window,
+                                     windowColumns: (columnAt(max(h.x - h.window, 0)), columnAt(h.x + h.window)))
         var nodes: [TrailColumn.Node] = []
         var k = 0
         while true {

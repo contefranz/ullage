@@ -163,12 +163,20 @@ media above) in R6's volumes layer. PR1's puffs are retired.
   (`PlumeAirflow.trailFade`), to 2.5σ past the window's end (2e-3 σ/2w of
   it left). For that to lie within the plume as built, the hand-over's x is
   at most (built − 2.5σ)/1.15: some 30 m nearer the vehicle from T+3 to
-  75 s. Side-on along the axis (`TrailChainTests.testJointsFadesSumToOneSideOn`),
-  P2's 1 − R and the trail's realised weight sum to one within 4.9 % at
-  T+15 s (a 40 m window), 2.1 % at 30 s, 1.1 % at 60 s and 0.27 % at 120 s:
-  what is left is σ² f′ τ′/τ, the nodes widening across a short window. The
-  trail's column at the window's middle is 0.87-0.96 of P2's there: P2's
-  far field spreads faster than the coflow (see below).
+  75 s. As it crosses the window a node takes P2's column where it is (its
+  cross-section and width, between P2's at the window's start and end,
+  `Handover.windowColumns`), then goes on from P2's at the window's end,
+  growing by the coflow, so the trail's column matches P2's across the
+  joint. Side-on along the axis (`TrailChainTests.testJointsFadesSumToOneSideOn`):
+  - P2's 1 − R and the trail's realised weight sum to one within 5.6 % at
+    T+15 s (a 40 m window), 2.8 % at 30 s, 1.1 % at 60 s and 0.3 % at
+    120 s: what is left is σ² f′ τ′/τ, the column falling across a short
+    window;
+  - P2's faded field and the trail over P2's unfaded field, across the
+    window (as PR1's puffs were held, 0.81 ± 0.07 at T+60 s over eight
+    seeds): 0.845-0.991 at T+15 s, 0.984-1.029 at 30 s, 0.989-1.064 at
+    60 s and 0.999-1.076 at 120 s. The T+15 s joint is at 300 m, where
+    LR4's ground cloud takes all of the exhaust.
 - **Level of detail** (`TrailChain.lod`): runs of nodes, a power of two
   aligned on their serials, are drawn as one Gaussian (their extinction,
   centre, cross covariance with their centres' scatter, albedo and

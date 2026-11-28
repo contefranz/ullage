@@ -283,10 +283,19 @@ public enum TrailColumn {
         /// The airspeed's rate where it was laid (m/s², at least 0): the
         /// vehicle drawing away from it faster as it climbs.
         public var acceleration: Double
+        /// P2's column at the window's start and end: as it crosses the
+        /// window the node takes P2's where it is (its width and
+        /// cross-section), and then goes on from P2's at the window's end,
+        /// growing by the coflow (`ownWidth`, `crossSection`); nil to carry
+        /// `column` throughout.
+        public var windowColumns: (start: PlumeAirflow.Column, end: PlumeAirflow.Column)?
+        /// The age at which it has crossed the window (s), `fadeIn`, kept.
+        public private(set) var crossed = 0.0
 
         public init(laid: Epoch, position: Vec3, tangent: Vec3, up: Vec3, wind: Vec3, spacing: Double,
                     column: PlumeAirflow.Column, coflow: Coflow, heat: Double, air: Air, window: Double,
-                    acceleration: Double = 0) {
+                    acceleration: Double = 0,
+                    windowColumns: (start: PlumeAirflow.Column, end: PlumeAirflow.Column)? = nil) {
             self.laid = laid
             self.position = position
             self.tangent = tangent
@@ -299,6 +308,42 @@ public enum TrailColumn {
             self.air = air
             self.window = window
             self.acceleration = acceleration
+            self.windowColumns = windowColumns
+            crossed = fadeIn
+        }
+
+        public static func == (a: Node, b: Node) -> Bool {
+            a.laid == b.laid && a.position == b.position && a.tangent == b.tangent && a.up == b.up && a.wind == b.wind
+                && a.spacing == b.spacing && a.column == b.column && a.coflow == b.coflow && a.heat == b.heat
+                && a.air == b.air && a.window == b.window && a.acceleration == b.acceleration
+                && a.windowColumns?.start == b.windowColumns?.start && a.windowColumns?.end == b.windowColumns?.end
+        }
+
+        /// Its cross-section's own width at age `a` (m), before the thermal's
+        /// entrainment and the air's turbulence: P2's where it is in the
+        /// window while it crosses it, then the coflow's growth from P2's at
+        /// the window's end (without the window's widths, the coflow's from
+        /// `startWidth`).
+        public func ownWidth(age a: Double) -> Double {
+            let a = max(a, 0), h0 = max(coflow.state(age: 0).halfWidth, 1e-9)
+            guard let c = windowColumns, window > 0 else { return startWidth * coflow.state(age: a).halfWidth / h0 }
+            let ws = c.start.sigma, we = c.end.sigma
+            if a <= crossed { return ws + (we - ws) * windowShare(age: a) }
+            return we * coflow.state(age: a).halfWidth / max(coflow.state(age: crossed).halfWidth, 1e-9)
+        }
+
+        /// How far through the window it is at age `a`, 0...1.
+        public func windowShare(age a: Double) -> Double {
+            window > 0 ? min(max(travelled(age: a) / window, 0), 1) : 1
+        }
+
+        /// Its extinction cross-section per metre at age `a` (m): P2's where
+        /// it is in the window, then P2's at its end (without the window's
+        /// columns, `column`'s).
+        public func crossSection(age a: Double) -> Double {
+            guard let c = windowColumns else { return column.crossSection }
+            let f = windowShare(age: a)
+            return c.start.crossSection + (c.end.crossSection - c.start.crossSection) * f
         }
 
         /// The Gaussian width of P2's column at the hand-over, m.
@@ -330,7 +375,7 @@ public enum TrailColumn {
         /// the path (y horizontal, z up), m².
         public func spread(age a: Double) -> Spread {
             let s0 = startWidth, a = max(a, 0)
-            let grown = s0 * coflow.state(age: a).halfWidth / max(coflow.state(age: 0).halfWidth, 1e-9)
+            let grown = ownWidth(age: a)
             let entrained = 0.5 * LineThermal.entrainment * thermal.rise(age: a)
             let own = grown * grown + entrained * entrained
             let start = Spread(sigma: s0)
@@ -392,7 +437,7 @@ public enum TrailColumn {
             let u = across * cos(p.angle) + vertical * sin(p.angle)
             let along = 0.6 * spacing
             let sigma = Vec3(along, max(p.major, 1e-3), max(p.minor, 1e-3))
-            let cross = column.crossSection * spacing * (faded ? fade(age: a) : 1)
+            let cross = crossSection(age: a) * spacing * (faded ? fade(age: a) : 1)
             return GaussianMedium(centre: centre(age: a) - origin, axisU: tangent, axisV: u, sigma: sigma,
                                   peakExtinction: cross / (pow(2 * Double.pi, 1.5) * sigma.x * sigma.y * sigma.z),
                                   albedo: Spectrum3(repeating: column.albedo), asymmetry: column.asymmetry)

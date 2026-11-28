@@ -82,7 +82,7 @@ final class TrailChainTests: XCTestCase {
         var b: [Int: Double] = [:]
         for n in nodes {
             let band = Int((n.air.height / 2_000).rounded(.down))
-            b[band, default: 0] += n.column.crossSection * n.spacing * n.fade(age: now - n.laid)
+            b[band, default: 0] += n.crossSection(age: now - n.laid) * n.spacing * n.fade(age: now - n.laid)
         }
         return b
     }
@@ -131,8 +131,9 @@ final class TrailChainTests: XCTestCase {
             let n = try XCTUnwrap(newest.last)
             XCTAssertEqual(n.column, column, "T+\(s.t) s")
             XCTAssertEqual(n.window, 2 * head.window, accuracy: 1e-9)
-            XCTAssertEqual(n.spread(age: 0).principal.major, n.startWidth, accuracy: 1e-9 * n.startWidth,
-                           "P2's width at the joint")
+            let columns = try XCTUnwrap(n.windowColumns)
+            XCTAssertEqual(n.spread(age: 0).principal.major, columns.start.sigma, accuracy: 1e-9 * columns.start.sigma,
+                           "P2's width at the window's start")
             // The newest node as it finishes crossing the window.
             let crossed = n
             let width = crossed.spread(age: crossed.fadeIn).principal.major
@@ -150,16 +151,19 @@ final class TrailChainTests: XCTestCase {
     /// P2's window to 2.5σ past it, at T+15, 30, 60 and 120 s: P2's merged
     /// far field fading out (`PlumeAirflow.trailFade`) and the trail's
     /// nodes fading in (`TrailChain.media`, each young node by where it is
-    /// in the window), each line's depth through P2's centreline across the
-    /// axis. The two fades sum to one: P2's 1 − R and the trail's own, its
-    /// depth as drawn over the same nodes fully in (continued past the
-    /// newest). Not exactly: the nodes widen across the window as the jet
-    /// slows, so the trail's column falls along it, and the ramp seen
-    /// through σ along a falling column is R less about σ² f′ τ′/τ (f′ =
-    /// 1/2w): within 5.5 % at T+15 s (a 40 m window), 2.5 % at T+30 s and
-    /// 1.5 % past it (0.3 % at T+120 s). Their columns differ across the
-    /// window as P2's spreading and the coflow's do (P2's field thins
-    /// faster there): at the window's middle within 15 %.
+    /// in the window, with P2's column there), each line's depth through
+    /// P2's centreline across the axis.
+    /// - The two fades sum to one: P2's 1 − R and the trail's own, its
+    ///   depth as drawn over the same nodes fully in (continued past the
+    ///   newest). Not exactly: the column falls across the window, and the
+    ///   ramp seen through σ along a falling column is R less about σ² f′
+    ///   τ′/τ (f′ = 1/2w): within 6 % at T+15 s (a 40 m window), 3 % at T+30
+    ///   s and 1.5 % past it.
+    /// - As PR1's puffs were held: P2's faded field and the trail over P2's
+    ///   unfaded field, across the window, within 0.85 to 1.15 from T+30 s;
+    ///   at T+15 s (0.845) above 0.84. That joint is at 300 m, where LR4's
+    ///   ground cloud takes all of the exhaust (`PadExhaust.reaching`).
+    /// - The trail's column at the window's middle is P2's within 10 %.
     func testJointsFadesSumToOneSideOn() throws {
         var checked = 0
         for s in Self.fine where [15.0, 30, 60, 120].contains(s.t) {
@@ -199,7 +203,7 @@ final class TrailChainTests: XCTestCase {
                 }
             }
             let lo = window.lowerBound - 2.5 * sigma, hi = window.upperBound + 2.5 * sigma
-            var worst = 0.0
+            var worst = 0.0, lowest = Double.infinity, highest = 0.0
             for k in 0...60 {
                 let x = lo + (hi - lo) * Double(k) / 60, xm = x - start
                 let p2Fade = p2(xm, faded: true) / p2(xm, faded: false), whole = trail(full, xm)
@@ -208,12 +212,20 @@ final class TrailChainTests: XCTestCase {
                     continue
                 }
                 worst = max(worst, abs(p2Fade + trail(drawn, xm) / whole - 1))
+                // Across the window itself, as PR1's puffs were held.
+                if window.contains(x) {
+                    let total = (p2(xm, faded: true) + trail(drawn, xm)) / p2(xm, faded: false)
+                    lowest = min(lowest, total)
+                    highest = max(highest, total)
+                }
             }
             let mid = head.x - start, continuity = trail(full, mid) / p2(mid, faded: false)
-            print(String(format: "TrailChainTests: T+%3.0f s: the joint's fades side-on, window %.0f-%.0f m ± 2.5σ: sum within %.4f; the trail's column at its middle %.3f of P2's",
-                         s.t, window.lowerBound, window.upperBound, worst, continuity))
-            XCTAssertLessThan(worst, s.t < 20 ? 0.055 : s.t < 45 ? 0.025 : 0.015, "T+\(s.t) s")
-            XCTAssertEqual(continuity, 1, accuracy: 0.15, "T+\(s.t) s")
+            print(String(format: "TrailChainTests: T+%3.0f s: the joint's fades side-on, window %.0f-%.0f m ± 2.5σ: sum within %.4f; the trail's column at its middle %.3f of P2's; P2's faded field and the trail over P2's unfaded field across the window %.3f to %.3f",
+                         s.t, window.lowerBound, window.upperBound, worst, continuity, lowest, highest))
+            XCTAssertLessThan(worst, s.t < 20 ? 0.06 : s.t < 45 ? 0.03 : 0.015, "T+\(s.t) s")
+            XCTAssertGreaterThan(lowest, s.t < 20 ? 0.84 : 0.85, "T+\(s.t) s")
+            XCTAssertLessThan(highest, 1.15, "T+\(s.t) s")
+            XCTAssertEqual(continuity, 1, accuracy: 0.1, "T+\(s.t) s")
             checked += 1
         }
         XCTAssertEqual(checked, 4)

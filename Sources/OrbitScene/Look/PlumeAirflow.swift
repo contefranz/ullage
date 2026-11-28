@@ -188,6 +188,11 @@ public enum PlumeAirflow {
         /// (`TrailChain.media`).
         public var origin: Vec3?
         public var axis: Vec3?
+        /// P2's column at the window's start and end (`trailHandover` gives
+        /// them): the trail's nodes take P2's column where they are as they
+        /// cross the window, its cross-section and width, so the two fields
+        /// match across the joint.
+        public var windowColumns: (start: Column, end: Column)?
 
         public init(x: Double, point: Vec3, window: Double, start: Vec3? = nil, column: Column? = nil,
                     jet: (halfWidth: Double, excess: Double, airspeed: Double)? = nil, origin: Vec3? = nil,
@@ -210,6 +215,7 @@ public enum PlumeAirflow {
             a.x == b.x && a.point == b.point && a.window == b.window && a.start == b.start && a.column == b.column
                 && a.jet?.halfWidth == b.jet?.halfWidth && a.jet?.excess == b.jet?.excess
                 && a.jet?.airspeed == b.jet?.airspeed && a.origin == b.origin && a.axis == b.axis
+                && a.windowColumns?.start == b.windowColumns?.start && a.windowColumns?.end == b.windowColumns?.end
         }
     }
 
@@ -247,6 +253,8 @@ public enum PlumeAirflow {
         /// The full width at half maximum of the Gaussian of the same depth
         /// and cross-section, m: 2√(2 ln 2) C / (τ √(2π)).
         public var width: Double { depth > 0 ? 2.354_820_045 * crossSection / (depth * (2 * Double.pi).squareRoot()) : 0 }
+        /// The Gaussian line of its depth and cross-section: its σ (m).
+        public var sigma: Double { depth > 0 ? crossSection / (depth * (2 * Double.pi).squareRoot()) : 0 }
         /// The soot's mass fraction of the exhaust it implies, for soot of
         /// mass extinction `massExtinction` (m²/kg): C_soot = κ Y λ.
         public func sootYield(massExtinction: Double) -> Double {
@@ -368,14 +376,20 @@ public enum PlumeAirflow {
         let lambda = flow / max(lead.relativeWind.length, 1)
         h.origin = origin
         h.axis = axis
+        // The far field: the merged member's, or with fewer than three
+        // engines the strongest's, as dense as all of them.
+        let field: PlumeMember
         if let merged = PlumeClusters.merged(members, origin: origin, axis: axis) {
-            let x = h.x - (merged.member.exit - origin).dot(axis)
-            h.column = column(merged.member, atX: x, lineDensity: lambda)
+            field = merged.member
         } else {
             var m = lead
             m.densityScale *= members.reduce(0) { $0 + $1.flowFraction } / max(lead.flowFraction, 1e-6)
-            h.column = column(m, atX: h.x - (m.exit - origin).dot(axis), lineDensity: lambda)
+            field = m
         }
+        let offset = (field.exit - origin).dot(axis)
+        h.column = column(field, atX: h.x - offset, lineDensity: lambda)
+        h.windowColumns = (column(field, atX: max(h.x - h.window, 0) - offset, lineDensity: lambda),
+                           column(field, atX: h.x + h.window - offset, lineDensity: lambda))
         return h
     }
 
