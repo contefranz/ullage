@@ -237,6 +237,54 @@ final class ExhaustTrailTests: XCTestCase {
         XCTAssertEqual(PlumeAirflow.trailFade(window.lowerBound - 2.5 * sigma, window: window, along: sigma), 1, accuracy: tail)
     }
 
+    /// P2 hands over only the trail's share of its exhaust
+    /// (`PlumeMember.handoverShare`, 1 − `PadExhaust.reaching` at the exits'
+    /// height over the pad, as `TrailChain` lays its nodes): at T+8 s, the
+    /// exits under the jets' reach, none, so the members keep their own
+    /// built end and soft end; at T+60 s all of it. A share s fades the
+    /// field by 1 − s R; a wall-jet sample is never handed over.
+    func testP2HandsOverTheTrailsShare() throws {
+        let low = try XCTUnwrap(Self.flight.first { $0.t == 8 })
+        let deck = try XCTUnwrap(PlumeImpingement.deck(low.scene))
+        let cluster = PlumeClusters.cluster(low.members, deck: deck)
+        let (origin, axis) = PlumeClusters.frame(low.members)
+        let height = (origin - deck.centre).dot(deck.normal)
+        XCTAssertLessThan(height, PadExhaust.penetration())
+        XCTAssertEqual(PlumeClusters.trailShare(low.members, origin: origin, axis: axis, deck: deck), 0)
+        // Away from the pad, or aimed up, nothing is the pad's.
+        XCTAssertEqual(PlumeClusters.trailShare(low.members, origin: origin + deck.normal * -6_000, axis: axis, deck: deck), 1)
+        XCTAssertEqual(PlumeClusters.trailShare(low.members, origin: origin, axis: axis * -1, deck: deck), 1)
+        XCTAssertNotNil(cluster.handover)
+        for (m, own) in zip(cluster.members, low.members) {
+            XCTAssertEqual(m.handoverShare, 0)
+            XCTAssertNotNil(m.handoverFade)
+            XCTAssertEqual(m.length, own.length, accuracy: 1e-9, "its own built end")
+            XCTAssertEqual(m.fadeStart ?? 0.7 * m.length, own.fadeStart ?? 0.7 * own.length, accuracy: 1e-9, "its own soft end")
+            XCTAssertLessThanOrEqual(m.handedLength, m.length, "the share handed over ends at the cut")
+        }
+        let high = try XCTUnwrap(Self.flight.first { $0.t == 60 })
+        let all = PlumeClusters.cluster(high.members, deck: PlumeImpingement.deck(high.scene))
+        XCTAssertEqual(all.merged?.handoverShare, 1)
+        // A share s of the trail's weight, and none on the wall jet.
+        var m = try XCTUnwrap(all.merged)
+        let window = try XCTUnwrap(m.handoverFade), sigma = m.handoverAlong
+        m.fadeStart = nil
+        m.length = 1e9
+        m.handedLength = 1e9
+        m.handedFadeStart = 1e9
+        var unfaded = m
+        unfaded.handoverFade = nil
+        for s in [0.0, 0.4, 1] {
+            m.handoverShare = s
+            for x in stride(from: window.lowerBound - 2.5 * sigma, through: window.upperBound + 2.5 * sigma, by: 9.0) {
+                let base = unfaded.sample(x: x, r: 0).extinction
+                let r = 1 - PlumeAirflow.trailFade(x, window: window, along: sigma)
+                XCTAssertEqual(m.sample(x: x, r: 0).extinction / base, 1 - s * r, accuracy: 1e-9, "s \(s), x \(x) m")
+                XCTAssertEqual(m.sample(x: x, r: 0, wall: true).extinction / base, 1, accuracy: 1e-12, "the wall jet")
+            }
+        }
+    }
+
     /// A rebuild's column (`modelColumn`: the F-1s as the scene gives them,
     /// along their axes in the air at the vehicle) against the frames'.
     func testModelColumnIsTheFrames() throws {

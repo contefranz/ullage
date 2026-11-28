@@ -87,6 +87,19 @@ public struct PlumeMember: Equatable {
     /// cluster, the same whatever its length (`PlumeClusters.cluster`).
     public var handoverFade: ClosedRange<Double>?
     public var handoverAlong = 0.0
+    /// The share of the exhaust the trail takes over there, 0...1: what the
+    /// fountain does not bring back to the pad (`PadExhaust.reaching` at the
+    /// exits' height over it and the jets' flow, as `TrailChain` lays its
+    /// nodes; 1 with no pad). That share ends at `handedLength`, its soft
+    /// end from `handedFadeStart`, and fades out as the trail's complement,
+    /// 1 − R; the rest keeps the member's own end (`length`, `fadeStart`),
+    /// LR4's ground cloud holding it below the jets' reach. So the field
+    /// fades by (1 − share) F_own + share F_cut (1 − R), and the trail's
+    /// nodes, holding the share, add share R. Never on its wall jet along
+    /// the deck.
+    public var handoverShare = 1.0
+    public var handedLength = 0.0
+    public var handedFadeStart = 0.0
     /// Its length as built, before the exposure's trim (m): what the
     /// hand-over to the trail is reckoned from, the same at any exposure.
     public var builtLength = 0.0
@@ -336,8 +349,9 @@ public struct PlumeMember: Equatable {
 
     /// The field at x along the axis and r off it (m): its mean without
     /// `noise`, else fluctuating on it (`JetFluctuations`); the shader's
-    /// `plume_member`, line by line.
-    public func sample(x: Double, r: Double, noise: JetFluctuations.Noise? = nil) -> Sample {
+    /// `plume_member`, line by line. A `wall` sample (its wall jet's) is
+    /// not handed over to the trail.
+    public func sample(x: Double, r: Double, noise: JetFluctuations.Noise? = nil, wall: Bool = false) -> Sample {
         var s = Sample()
         let de = exitDiameter, re = exitRadius
         func add(_ sigma0: Double, albedo: Double, temperature: Double, tint: Photometry.RGB = Photometry.RGB(1, 1, 1),
@@ -404,12 +418,16 @@ public struct PlumeMember: Equatable {
         let d2 = (x + sourceOffset) * (x + sourceOffset) + r * r
         let dilution = (re / rx) * (re / rx) * (1 - v) + sourceOffset * sourceOffset / max(d2, 1e-9) * v
         // Everything fades out over the last 30 % of the length (or from
-        // `fadeStart`), and about the window where it is handed over to the
-        // trail, as the complement of the trail's nodes fading in there
-        // (LR5), so that the two sum to one.
+        // `fadeStart`); the trail's share of it (LR5) instead to the cut at
+        // the hand-over and about the window there, as the complement of
+        // the trail's nodes fading in, so that the two sum to one.
         let start = fadeStart ?? 0.7 * length
         var fade = start < length ? 1 - Self.smoothstep(start, length, x) : 1
-        if let w = handoverFade { fade *= PlumeAirflow.trailFade(x, window: w, along: handoverAlong) }
+        if let w = handoverFade, !wall {
+            let cut = handedFadeStart < handedLength ? 1 - Self.smoothstep(handedFadeStart, handedLength, x) : 1
+            fade = (1 - handoverShare) * fade
+                + handoverShare * cut * PlumeAirflow.trailFade(x, window: w, along: handoverAlong)
+        }
         let rho = profile * dilution * fade
         let mixing = x > coreLength ? coreLength / x : 1
         var cells = 1.0
@@ -562,7 +580,7 @@ public struct PlumeMember: Equatable {
         if let i = impingement, let w = i.wallJet(self, at: p) {
             var hot = self
             hot.coreTemperature = PlumeImpingement.recovered(static: coreTemperature, total: totalTemperature)
-            return hot.sample(x: w.x, r: w.r, noise: noise).scaled(by: i.deckShare * w.dilution)
+            return hot.sample(x: w.x, r: w.r, noise: noise, wall: true).scaled(by: i.deckShare * w.dilution)
         }
         let d = p - exit, x = d.dot(axis)
         let r = (d - axis * x - bend.direction * bend.offset(atX: x)).length

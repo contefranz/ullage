@@ -69,7 +69,8 @@ struct PlumeMember {
     float4 deckAxis;    // xyz the opening's axis, w its half side
     float4 deckHeat;    // x the recovered core temperature (K), y the wall jet's thickness at the impact, z its growth,
                         // w the trail nodes' sigma along the path at the hand-over (m)
-    float4 soot;        // x the share of the exit's soot the afterburning burns (KeroseneSoot), yzw unused
+    float4 soot;        // x the share of the exit's soot the afterburning burns (KeroseneSoot), y the trail's
+                        // share of the exhaust at the hand-over, z that share's end, w its soft end's start
 };
 
 // P2's hand-over fade at x: the complement of the trail's nodes fading in
@@ -726,9 +727,15 @@ inline void plume_member_t(thread PlumeSample &s, const device PlumeMember &m, i
         float meanProfile = mix(pc, simons * meanConfine, v);
         float fadeFrom = m.bendSpan.y >= 0.0 ? m.bendSpan.y : 0.7 * length_;
         float fade = fadeFrom < length_ ? 1.0 - plume_smoothstep(fadeFrom, length_, x) : 1.0;
-        // The hand-over to P4's trail: the complement of its nodes fading in
-        // (LR5), so that the two sum to one.
-        if (m.bendSpan.w > 0.0) { fade *= plume_trailFade(x, m.bendDirection.w, m.bendSpan.w, m.deckHeat.w); }
+        // The hand-over to P4's trail (LR5): the trail's share of the field
+        // ends at the cut, as the complement of its nodes fading in, so that
+        // the two sum to one; the rest keeps the member's own end (LR4's
+        // ground cloud holding it below the jets' reach). Never on the wall
+        // jet along the deck.
+        if (m.bendSpan.w > 0.0 && !wall) {
+            float cut = m.soot.w < m.soot.z ? 1.0 - plume_smoothstep(m.soot.w, m.soot.z, x) : 1.0;
+            fade = mix(fade, cut * plume_trailFade(x, m.bendDirection.w, m.bendSpan.w, m.deckHeat.w), m.soot.y);
+        }
         float rho = profile * dilution * fade;
         float mixing = x > m.shape.w ? m.shape.w / x : 1.0;
         float cells = 1.0;

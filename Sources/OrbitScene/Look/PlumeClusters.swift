@@ -126,6 +126,25 @@ public enum PlumeClusters {
         return (origin + axis * lowest, axis)
     }
 
+    /// The share of a kerosene cluster's exhaust the trail takes over
+    /// (`TrailChain`, its nodes' `share`): what the fountain does not bring
+    /// back to the pad, 1 − `PadExhaust.reaching` at the exits' height over
+    /// `deck` (their plane at `origin`) and the jets' mean flow; all of it
+    /// with no pad, or for any other family, or for jets not aimed down at
+    /// the pad from within `padReach` of it (a vessel elsewhere on the
+    /// planet may lie below the pad's horizon).
+    public static func trailShare(_ members: [PlumeMember], origin: Vec3, axis: Vec3, deck: PlumeImpingement?) -> Double {
+        guard let d = deck, !members.isEmpty, members.allSatisfy({ $0.family == .kerosene }),
+              (origin - d.centre).length < padReach, axis.dot(d.normal) < -0.1 else { return 1 }
+        let flow = members.reduce(0.0) { $0 + $1.flowFraction } / Double(members.count)
+        let height = (origin - d.centre).dot(d.normal)
+        return 1 - PadExhaust.reaching(height: height, flowFraction: max(flow, 1e-3))
+    }
+
+    /// How far from the pad a cluster's exhaust can reach it, m: past the
+    /// fountain's initial height (`PadExhaust`, about 600 m) with room.
+    public static let padReach = 2_000.0
+
     /// One cluster of `members`: its frame and its proxy; its merged far
     /// field meeting `deck` as its own jet does.
     public static func cluster(_ members: [PlumeMember], deck: PlumeImpingement? = nil) -> PlumeCluster {
@@ -137,16 +156,22 @@ public enum PlumeClusters {
         // and where a kerosene cluster's exhaust has slowed to the air they
         // fade out, handed over to P4's trail: about the window at the
         // joint, the same whatever a member's length (as the trail's head
-        // is), ending 2.5σ of the trail's nodes past the window's end. A member the exposure's trim (or
-        // its own shorter plume) cuts short of that end keeps its cut, its
-        // own soft end narrowing to none as the cut reaches the window's
-        // end: continuous in the cut, and nothing marched beyond what can
-        // show (the S-IC's ballooned plume at staging).
+        // is), ending 2.5σ of the trail's nodes past the window's end. A
+        // member the exposure's trim (or its own shorter plume) cuts short
+        // of that end keeps its cut, its own soft end narrowing to none as
+        // the cut reaches the window's end: continuous in the cut, and
+        // nothing marched beyond what can show (the S-IC's ballooned plume
+        // at staging). Only the trail's share of the exhaust is handed
+        // over (`PlumeMember.handoverShare`; below the jets' reach the
+        // ground cloud holds the rest): that share ends at the cut, the
+        // rest at the member's own built end, and the member is marched to
+        // the cut only when all of it is handed over.
         var members = members
         var handover: PlumeAirflow.Handover?
         let reach = members.map(\.length).max() ?? 0
         if reach > 0, let air = PlumeAirflow.airflow(members, axis: axis, reach: reach) {
             handover = air.handover
+            let share = trailShare(members, origin: origin, axis: axis, deck: deck)
             for i in members.indices {
                 members[i].bend = air.bend
                 if let end = air.end { members[i].length = min(members[i].length, max(end, members[i].exitDiameter)) }
@@ -158,8 +183,14 @@ public enum PlumeClusters {
                     let end = h.x + h.window + PlumeAirflow.trailFadeReach * along
                     let length = members[i].length
                     let soft = min(0.3 * length, max(end - length, 0))
-                    members[i].length = min(length, end)
-                    members[i].fadeStart = members[i].length - soft
+                    let cut = min(length, end)
+                    members[i].handedLength = cut
+                    members[i].handedFadeStart = cut - soft
+                    members[i].handoverShare = share
+                    if share >= 1 {
+                        members[i].length = cut
+                        members[i].fadeStart = cut - soft
+                    }
                     members[i].handoverFade = start...(h.x + h.window)
                     members[i].handoverAlong = along
                 }
