@@ -827,6 +827,13 @@ public struct GroundCloudField: Equatable {
     /// The air `z` m above the deck: density, temperature, pressure and
     /// specific humidity.
     public func ambient(height z: Double) -> (rho: Double, temperature: Double, pressure: Double, humidity: Double) {
+        Self.ambient(air, deckHeight: deckHeight, humidity: humidity, height: z)
+    }
+
+    /// The air of `air` (nil for the standard day) `z` m above a deck
+    /// `deckHeight` m above sea level, with `humidity`'s vapour.
+    public static func ambient(_ air: AirProfile?, deckHeight: Double, humidity: LaunchHumidity.Profile, height z: Double)
+        -> (rho: Double, temperature: Double, pressure: Double, humidity: Double) {
         if let a = air {
             let s = a.sample(altitude: deckHeight + z)
             return (s.density, s.temperature, s.pressure,
@@ -835,6 +842,29 @@ public struct GroundCloudField: Equatable {
         let s = LaunchHumidity.state(nil, height: z, surfaceHeight: deckHeight)
         return (s.pressure / (MoistAir.dryGasConstant * s.temperature), s.temperature, s.pressure,
                 humidity.specificHumidity(height: z, temperature: s.temperature, pressure: s.pressure))
+    }
+
+    /// What `exhaust`, `water` (boiled), `smoke` and `soot` kg and `heat` J
+    /// carry mixed into `volume` m³ of the air `a` (their own entrained air's
+    /// humidity `humidity`, or the ambient's): their extinction, m², and its
+    /// droplets' share, the soot's and the condensate's that the mixture's
+    /// saturation adjustment leaves (`mixed`), as the medium has them, and
+    /// the `spray` kg of the deluge's drops of mass-mean `sprayDiameter` m.
+    /// Per second of a flux and its volume flux alike.
+    public static func carried(exhaust: Double, water: Double, smoke: Double, soot: Double, heat: Double,
+                               spray: Double = 0, sprayDiameter: Double = 0,
+                               volume: Double, humidity: Double? = nil,
+                               ambient a: (rho: Double, temperature: Double, pressure: Double, humidity: Double))
+        -> (crossSection: Double, dropletShare: Double) {
+        guard volume > 0 else { return (0, 0) }
+        var s = Sample()
+        s.source = (exhaust + water + smoke) / volume
+        s.water = (water + LaunchCloudOptics.exhaustWater * exhaust) / volume
+        s.soot = soot / volume
+        s.heat = heat / volume
+        let m = mixed(s, shares: humidity == nil ? 0 : 1, humidity: humidity ?? 0, ambient: a)
+        return LaunchCloudOptics.puff(condensate: m.condensate * volume, soot: soot,
+                                      spray: spray * SprayDrops.massExtinction(diameter: sprayDiameter))
     }
 
     /// A trench jet's buoyancy flux at full thrust, all of it down the

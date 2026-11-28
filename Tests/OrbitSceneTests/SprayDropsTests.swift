@@ -86,13 +86,12 @@ final class SprayDropsTests: XCTestCase {
         XCTAssertEqual(SprayDrops.dropTemperature(temperature: 300, pressure: p, saturation: 1), 300, accuracy: 1e-9)
     }
 
-    // Above water's critical point (647.096 K), where its saturation
-    // pressure stops rising: the clouds' first seconds after ignition, at
-    // up to about 1,300 K. The drop stays below the air and below boiling,
+    // Above water's critical point (647.096 K), where its saturation pressure
+    // stops rising, which the trench's cloud passes in its first seconds (to
+    // 730 K), and hotter gas. The drop stays below the air and below boiling,
     // at the root a bisection of the same surface balance finds (Newton's
     // method from the air's temperature would climb to a false root near
-    // 1,330 K, where L(x) = 0), and its life runs on smoothly through
-    // 647 K.
+    // 1,330 K, where L(x) = 0), and its life runs on smoothly through 647 K.
     func testDropStaysBelowBoilingInHotAir() {
         let p = 101_325.0, boiling = SprayDrops.boilingTemperature(pressure: p)
         XCTAssertEqual(boiling, 373.12, accuracy: 0.05, "Wagner and Pruss's 373.124 K at 101,325 Pa")
@@ -121,12 +120,13 @@ final class SprayDropsTests: XCTestCase {
     }
 
     // A cloud's spray at GroundCloud's step against a step a hundred times
-    // finer: fed steadily, as the trench's cloud is by its 8,000 gpm's
-    // atomised half (126 kg/s), for half a second at a fixed state, from
-    // the clouds' 350 K at T+10 s to the 1,000-1,250 K of their first
-    // seconds, where a fresh drop lasts less than the step. In sub-steps of
-    // a quarter of a life with the feed spread across them, it holds within
-    // 10 % of the fine step's spray, and never none.
+    // finer: fed steadily, as the trench's cloud is by its 8,000 gpm's atomised
+    // half (126 kg/s), for half a second at a fixed state, from the clouds'
+    // 350 K at T+10 s, through the trench cloud's 650-730 K in its first
+    // seconds, to 1,500 K, where a fresh drop lasts a few of `GroundCloud`'s
+    // steps (fewer than four above about 770 K). In sub-steps of a quarter of a
+    // life with the feed spread across them, it holds within 10 % of the fine
+    // step's spray, and never none.
     func testSprayStepMatchesAFineStep() {
         let p = 101_325.0, feed = 126.0, fresh = SprayDrops.mass(diameter: SprayDrops.diameter)
         func held(_ t: Double, step h: Double) -> Double {
@@ -222,23 +222,22 @@ final class SprayDropsTests: XCTestCase {
         return (spray, condensate)
     }
 
-    // The veil: the clouds near the pad hold liquid water from the start,
-    // the deluge's spray, while it feeds them and for the seconds its drops
-    // last after (100 µm drops in clouds tens of kelvin above the air: two
-    // or three seconds). The trench's cloud is born dense, small where the
-    // exhaust first meets the deluge's water: a chord's depth of about 6 at
-    // T−2.5 s, 11 m across and at 415-520 K, where a fresh drop lasts half
-    // a second or more, so not the step's doing. It thins within a second
-    // and a half as it grows and its gas, past 650 K, evaporates the drops
-    // in 60-280 ms (the spray's step held to a fine step's within 10 % by
-    // `testSprayStepMatchesAFineStep`): 1.0 at T−2 s, under 0.4 from
-    // T−1.5 s. From T+0 s it is a faint veil, 0.13-0.19, far from opaque,
-    // which would take drops of the Shuttle's 300 µm with all the water
-    // atomised (the depth goes as the share times the diameter). The
-    // deck's cloud, small while the deck's 50,000 gpm feed it, is deeper in
-    // its first seconds, 2-3, and keeps a veil (0.05 or more) while it is
-    // fed. From the first command, printed for the trench's north cloud and
-    // the deck's.
+    // The veil: the clouds near the pad hold liquid water from the start, the
+    // deluge's spray, while it feeds them and for the seconds its drops last
+    // after (100 µm drops in clouds tens of kelvin above the air: two or three
+    // seconds). The trench's cloud is born dense, small where the exhaust first
+    // meets the deluge's water: a chord's depth of about 6 at T−2.5 s, 11 m
+    // across and at 415-520 K, where a fresh drop lasts half a second or more,
+    // so not the step's doing. It thins within a second and a half as it grows
+    // and its gas, at 650-730 K, evaporates the drops in about 225-285 ms (the
+    // spray's step held to a fine step's within 10 % by
+    // `testSprayStepMatchesAFineStep`): 1.0 at T−2 s, under 0.4 from T−1.5 s.
+    // From T+0 s it is a faint veil, 0.13-0.19, far from opaque, which would
+    // take drops of the Shuttle's 300 µm with all the water atomised (the depth
+    // goes as the share times the diameter). The deck's cloud, small while the
+    // deck's 50,000 gpm feed it, is deeper in its first seconds, 2-3, and keeps
+    // a veil (0.05 or more) while it is fed. From the first command, printed
+    // for the trench's north cloud and the deck's.
     func testTheVeil() {
         let zero = GroundCloudFieldTests.zero
         var c = GroundCloud(origin: GroundCloudFieldTests.start)

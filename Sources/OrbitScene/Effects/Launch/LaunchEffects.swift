@@ -499,6 +499,15 @@ public final class LaunchEffects: EffectProducer {
         c.body.air?.sample(altitude: c.site.placement.height).pressure ?? 101_325
     }
 
+    /// The air `z` m above the deck as the medium mixes with it: density,
+    /// temperature, pressure and specific humidity (`GroundCloudField.ambient`).
+    func mixingAir(_ c: Context, height z: Double = 0)
+        -> (rho: Double, temperature: Double, pressure: Double, humidity: Double) {
+        GroundCloudField.ambient(c.body.air, deckHeight: c.site.placement.height,
+                                 humidity: LaunchHumidity.as506.profile(c.body.air, surfaceHeight: c.site.placement.height),
+                                 height: z)
+    }
+
     /// The air at the deck: its density and temperature.
     func deckAir(_ c: Context) -> (rho: Double, temperature: Double) {
         let a = c.body.air?.sample(altitude: c.site.placement.height)
@@ -513,24 +522,26 @@ public final class LaunchEffects: EffectProducer {
     /// volume (`GroundCloud.jetSpeed`, `jetFeed`). Each eddy follows its jet's
     /// similarity solution (`LaunchMaterials.padExhaust`), born with the
     /// jet's speed, size and temperature at the exit and as many a second as
-    /// the jet's volume flux fills (`jetFill`).
+    /// the jet's volume flux fills (`jetFill`), each carrying its share of
+    /// what the jet carries out a second (`puffs`).
     func padExhaust(_ c: inout Context, _ m: Materials, previousClimb: Double?) {
         guard let start = c.ignition.firstIgnition else { return }
         let ctx = c
         let up = c.toAnchor * .unitZ
-        let air = deckAir(c)
+        let air = deckAir(c), mixing = mixingAir(c)
         let x = GroundCloud.exitDistance, b = GroundCloud.jetSpread * x
         let eddy = Self.jetEddy * b, eddyVolume = 4 / 3 * Double.pi * eddy * eddy * eddy
-        func jet(_ t: Epoch) -> (speed: Double, rate: Double, temperature: Double) {
+        func jet(_ t: Epoch) -> (speed: Double, rate: Double, temperature: Double, puff: (Double, Double)) {
             let f = GroundCloud.side(sources(ctx, t, previousClimb: previousClimb), density: air.rho,
                                      ambient: air.temperature)
             let m = f.momentum.squareRoot()
-            guard m > 0 else { return (0, 0, air.temperature) }
+            guard m > 0 else { return (0, 0, air.temperature, (0, 0)) }
             let volume = GroundCloud.jetVolume * m * x
             // The heat the jet carries out, in its volume.
             let excess = f.heat / (air.rho * GroundCloud.airHeat * volume)
-            return (GroundCloud.jetVelocity * m / x, Self.jetFill * volume / eddyVolume,
-                    min(air.temperature + excess, 2_000))
+            let rate = Self.jetFill * volume / eddyVolume
+            return (GroundCloud.jetVelocity * m / x, rate, min(air.temperature + excess, 2_000),
+                    Self.puffs(f, volume: volume, rate: rate, ambient: mixing))
         }
         let now = jet(c.now)
         for (k, exit) in PadExhaust.trenchExits.enumerated() {
@@ -552,6 +563,7 @@ public final class LaunchEffects: EffectProducer {
                            r.speed = (0.8 * j.speed)...(1.2 * j.speed)
                            r.radius = (0.8 * eddy)...(1.2 * eddy)
                            r.temperature = j.temperature
+                           (r.crossSection, r.dropletShare) = j.puff
                            return r
                        })
         }
@@ -560,13 +572,15 @@ public final class LaunchEffects: EffectProducer {
         // turned radial, its momentum the deck's share of the thrust times
         // what the fountain leaves it (`PadExhaust.momentumReaching`), from
         // the jets' footprint.
-        func deck(_ t: Epoch) -> (speed: Double, rate: Double, r0: Double, temperature: Double) {
+        func deck(_ t: Epoch) -> (speed: Double, rate: Double, r0: Double, temperature: Double, puff: (Double, Double)) {
             let s = sources(ctx, t, previousClimb: previousClimb)
-            guard s.deck > 0, s.exhaust > 0 else { return (0, 0, 0, air.temperature) }
+            guard s.deck > 0, s.exhaust > 0 else { return (0, 0, 0, air.temperature, (0, 0)) }
             let z = PadExhaust.exitHeightOnPad + climb(ctx, t, previous: previousClimb)
             let r0 = PadExhaust.footprint(height: z, pattern: ctx.vehicle.pattern)
             let j = Self.deckJet(s, from: r0, density: air.rho, ambient: air.temperature)
-            return (j.speed, j.rate, r0, j.temperature)
+            let f = GroundCloud.fluxes(s, lobe: .deck, density: air.rho, ambient: air.temperature)
+            let volume = GroundCloud.jetFeed(.deck, momentum: f.momentum, at: r0, exitHeight: s.exitHeight)
+            return (j.speed, j.rate, r0, j.temperature, Self.puffs(f, volume: volume, rate: j.rate, ambient: mixing))
         }
         guard let a = anchor(&c) else { return }
         emitSlices("deck", &c, lifetime: ParticleLifetimes.padExhaust, from: max(c.from, c.firstMotion),
@@ -589,8 +603,21 @@ public final class LaunchEffects: EffectProducer {
                        r.speed = (0.8 * d.speed)...(1.2 * d.speed)
                        r.radius = (0.8 * e)...(1.2 * e)
                        r.temperature = d.temperature
+                       (r.crossSection, r.dropletShare) = d.puff
                        return r
                    })
+    }
+
+    /// Each of `rate` puffs a second out of a flux `f` mixed into `volume`
+    /// m³/s of the air `a`: its share of the extinction the flux carries a
+    /// second, m², and the droplets' share of it (`GroundCloudField.carried`).
+    static func puffs(_ f: GroundCloud.Flux, volume: Double, rate: Double,
+                      ambient a: (rho: Double, temperature: Double, pressure: Double, humidity: Double))
+        -> (Double, Double) {
+        guard rate > 0 else { return (0, 0) }
+        let c = GroundCloudField.carried(exhaust: f.exhaust, water: f.water, smoke: f.smoke, soot: f.soot, heat: f.heat,
+                                         volume: volume, ambient: a)
+        return (c.crossSection / rate, c.dropletShare)
     }
 
     /// The deck's wall jet at `s` from `r0` m off the pad's axis, in air of
@@ -619,9 +646,9 @@ public final class LaunchEffects: EffectProducer {
     /// eddies of `cloudEddy` of their radius, born inside them with their
     /// rise and the wind there, expanding with them, each living
     /// `ParticleLifetimes.groundCloud`: as many as keep `cloudFill` of the
-    /// volume filled, fewer once the water and soot they carry are spread
-    /// too thin to hide what is behind (an optical depth through the cloud
-    /// under the eddies' own).
+    /// volume filled, each carrying its share of what the cloud holds (sprite
+    /// v2's optical depth from mass, `fill`), so a thin cloud's eddies are
+    /// faint, not few.
     func groundCloud(_ c: inout Context, _ m: Materials, previousClimb: Double?) {
         guard let origin = c.ignition.firstCommand, origin < c.now else { return }
         if cloud == nil || c.rebuilt || cloud!.origin != origin { cloud = GroundCloud(origin: origin) }
@@ -641,23 +668,39 @@ public final class LaunchEffects: EffectProducer {
         let life = ParticleLifetimes.groundCloud, stemLife = ParticleLifetimes.stem
         let deck = c.site.placement.height
         func wind(_ e: Double, _ n: Double) -> Vec3 { eastSite * e + northSite * n }
-        /// A lobe's eddies to keep alive, its stem's, and how it grows.
-        func fill(_ lobe: GroundCloud.Lobe) -> (eddies: Double, stem: Double, growth: Double, feed: Double) {
-            guard lobe.volume > 0 else { return (0, 0, 0, 0) }
+        let ground = mixingAir(c)
+        /// A lobe's eddies to keep alive, its stem's, how it grows, and what
+        /// each eddy carries: as many as keep `cloudFill` of its volume
+        /// covered, each its share of what the lobe holds (its soot and the
+        /// condensate its mixture leaves, `GroundCloudField.carried`); a
+        /// stem's each the jet's fluid at its front, what its feed carries a
+        /// second in the volume it brings, over the stem's eddies' `cloudFill`.
+        func fill(_ lobe: GroundCloud.Lobe) -> (eddies: Double, stem: Double, growth: Double, feed: Double,
+                                                puff: (Double, Double), stemPuff: (Double, Double)) {
+            guard lobe.volume > 0 else { return (0, 0, 0, 0, (0, 0), (0, 0)) }
             let radius = lobe.radius
             let feed = GroundCloud.jetFeed(lobe.kind, momentum: lobe.jet.momentum, at: lobe.front,
                                            exitHeight: lobe.feed.exitHeight)
             let growth = GroundCloud.thermalEntrainment * abs(lobe.rise) + feed / (4 * .pi * radius * radius)
-            // The water and soot it carries, as an optical depth through it.
-            let column = 1.5 * LaunchMaterials.cloudExtinction(exhaust: lobe.exhaust, water: lobe.water)
-                / (.pi * radius * radius)
-            let share = min(1, column * Self.cloudEddy / LaunchMaterials.groundCloud.opticalDepth)
-            var stem = 0.0
+            let eddies = Self.cloudFill / pow(Self.cloudEddy, 3)
+            let around = mixingAir(ctx, height: lobe.centre.z)
+            let held = GroundCloudField.carried(exhaust: lobe.exhaust, water: lobe.water, smoke: lobe.smoke,
+                                                soot: lobe.soot,
+                                                heat: lobe.heat(density: around.rho, ambient: around.temperature),
+                                                spray: lobe.spray, sprayDiameter: lobe.sprayDiameter,
+                                                volume: lobe.volume, humidity: lobe.air > 0 ? lobe.vapour / lobe.air : nil,
+                                                ambient: around)
+            var stem = 0.0, stemPuff = (0.0, 0.0)
             if feed > 0, case .trench = lobe.kind, lobe.centre.z - radius > 1 {
                 let b = GroundCloud.jetSpread * lobe.front, e = Self.stemEddy * b
-                stem = Self.cloudFill * .pi * b * b * (lobe.centre.z - radius) / (4 / 3 * .pi * e * e * e)
+                let eddyVolume = 4 / 3 * Double.pi * e * e * e
+                stem = Self.cloudFill * .pi * b * b * (lobe.centre.z - radius) / eddyVolume
+                let f = lobe.feed
+                let rising = GroundCloudField.carried(exhaust: f.exhaust, water: f.water, smoke: f.smoke, soot: f.soot,
+                                                      heat: f.heat, volume: feed, ambient: ground)
+                stemPuff = (rising.crossSection / feed * eddyVolume / Self.cloudFill, rising.dropletShare)
             }
-            return (share * Self.cloudFill / pow(Self.cloudEddy, 3), stem, growth, feed)
+            return (eddies, stem, growth, feed, (held.crossSection / eddies, held.dropletShare), stemPuff)
         }
         func births(_ count: Double, _ l: ClosedRange<Double>) -> Double { 2 * count / (l.lowerBound + l.upperBound) }
         // The start smoke's own thermals stay the medium's (`GroundCloudField`):
@@ -685,14 +728,16 @@ public final class LaunchEffects: EffectProducer {
                                let base = l.centre.z - l.radius
                                guard l.volume > 0, base > 1 else { return nil }
                                let b = GroundCloud.jetSpread * l.front, size = Self.stemEddy * b
+                               let filled = fill(l)
                                var r = EmitRequest(anchor: a, material: m.groundCloud, count: 0)
                                r.origin = ctx.toAnchor * Vec3(side * l.front + l.drift.x, l.drift.y, 0)
                                r.axis = ctx.toAnchor * .unitZ
                                r.shape = .line(length: base)
                                r.direction = .radial(spread: 0.8)
-                               r.speed = 0...max(0, fill(l).growth)
+                               r.speed = 0...max(0, filled.growth)
                                r.velocity = ctx.toAnchor * velocity(l)
                                r.radius = (0.8 * size)...(1.2 * size)
+                               (r.crossSection, r.dropletShare) = filled.stemPuff
                                return r
                            })
             }
@@ -705,15 +750,16 @@ public final class LaunchEffects: EffectProducer {
                        make: { s, e in
                            let (time, l) = lobe(s, e)
                            guard l.volume > 0 else { return nil }
-                           let radius = l.radius, v = velocity(l)
+                           let radius = l.radius, v = velocity(l), filled = fill(l)
                            var r = EmitRequest(anchor: a, material: m.groundCloud, count: 0)
                            r.origin = ctx.toAnchor * (l.centre + v * (ctx.now - time))
                            r.axis = ctx.toAnchor * .unitZ
                            r.shape = .ball(radius: radius)
                            r.direction = .radial(spread: 0.6)
-                           r.speed = 0...max(0, fill(l).growth)
+                           r.speed = 0...max(0, filled.growth)
                            r.sourceVelocity = ctx.toAnchor * v
                            r.radius = (0.8 * Self.cloudEddy * radius)...(1.2 * Self.cloudEddy * radius)
+                           (r.crossSection, r.dropletShare) = filled.puff
                            return r
                        })
         }
@@ -774,6 +820,10 @@ public final class LaunchEffects: EffectProducer {
                                }
                                r.radius = (0.7 * eddy)...(1.3 * eddy)
                                r.temperature = film.temperature
+                               // Each its share of the gas generators' soot.
+                               r.crossSection = LaunchCloudOptics.puff(condensate: 0,
+                                                                        soot: GroundCloud.smokeSootYield * flow / rate)
+                                   .crossSection
                                return r
                            })
             }

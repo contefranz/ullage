@@ -352,7 +352,8 @@ EMITTING
   - `radius` and `lifetime` ranges;
   - `temperature`, in K (0: the air's);
   - `ages`, stratified: particle i of n is at lower + (i + u)/n × (upper − lower);
-  - `seed`.
+  - `seed`;
+  - `crossSection` and `dropletShare` (look round 2, LR4's A0): a Gaussian sprite's extinction cross-section, m² (0: the material's `opticalDepth` at its spawn radius), and its droplets' share of it.
 - How a particle is placed: one of age a started at origin − v·a + ½A·a², moving at v − A·a plus its own velocity. The emit kernel then ages it to the frame with `ParticlePhysics.advance`.
 - `emit(r)`: the ages as given.
 - `burst(r, at: epoch)`: a journal burst. Its ages are shifted by frame − epoch. It is dropped if older than its lifetime, unless it is a flash above 10× that ended within this frame.
@@ -371,6 +372,7 @@ MATERIALS (`ParticleMaterial`; JSON keys are the member names)
   - `emissionTemperature`: the emission follows (T/this)⁴, or is fixed if 0;
   - `opticalDepth` (smoke), falling as (r0/r)² as the puff grows;
   - `phaseG`, `fadeIn` and `fadeOut` (fractions of the lifetime), `streakTime`;
+  - `sprite` (smoke; look round 2, LR4's A0): `billboard` (the default, P3's) or `gaussian` (sprite v2, `GaussianSprite`), with `dropletAlbedo`, `dropletPhaseG` and `turbulence` (its noise's depth);
   - `chunkShape`, `chunkAspect` and `spin`.
 - Motion (`ParticlePhysics.Material`):
   - `density` (0: a gas parcel at its own temperature);
@@ -379,13 +381,13 @@ MATERIALS (`ParticleMaterial`; JSON keys are the member names)
 - Time and ground: `isFlash` (held at least 3 frames above 10×) and `killedAtGround`.
 - How each render class is drawn and lit:
   - streaks: emission plus a sunlit glint, albedo × E⊙ × sunlit × HG. A capsule along the trail across the line of sight, at least 3 px wide, its flux the particle's at any view angle;
-  - smoke: albedo × (E⊙ × sunlit × HG + sky/π), plus emission, through R6's OIT layer;
+  - smoke: albedo × (E⊙ × sunlit × HG + sky/π), plus emission, through R6's OIT layer; a Gaussian sprite (sprite v2) by LR5's smoke source function over the closed-form column of an isotropic Gaussian, cut exactly by the scene, with the plume lights (docs/look/launch.md, "Sprite v2");
   - chunks: Lambert in P1, one-sided as the vessels.
 - What is drawn:
   - every class is culled against the view in the simulate kernel, by the bound of what it draws:
     - a streak's capsule: its trail, and its width (at least 3 px) about the head and tail;
     - a plate chunk's corners, r √(2 + aspect²);
-    - a puff's or a tetrahedron's r.
+    - a puff's or a tetrahedron's r; a Gaussian sprite's 2r.
   - streaks too faint to see at the frame's exposure are not drawn, though they still move. The limit is `ParticleSystem.faintestStreak`, a tenth of sRGB's first 8-bit step;
   - `ParticleSettings.culls` turns culling off, to check that it changes nothing (ParticleRenderTests).
   - Smoke has no LOD of P3's: every live puff in view is drawn. Its overdraw on the pad is R7's to tier.

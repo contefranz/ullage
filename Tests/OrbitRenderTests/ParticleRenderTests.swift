@@ -250,4 +250,64 @@ final class ParticleRenderTests: XCTestCase {
             XCTAssertEqual(out.record.failures, [:], shot.name)
         }
     }
+
+    /// Sprite v2 (`GaussianSprite`): a puff's light is its closed-form
+    /// column's. A glowing puff that scatters nothing, of emission E, draws
+    /// E (1 − e^−τ(b)), τ(b) = K/(2πσ²) e^(−b²/2σ²) at impact b, softened to
+    /// nothing at its quad's extent (`GaussianSprite.drawnColumn`): summed over the image times a pixel's area at the
+    /// puff, E ∫(1 − e^−τ) dA, within 3 %, for thick puffs and for one
+    /// cross-section K at two radii (thin, E K whatever its radius: its
+    /// optical depth is its mass).
+    func testGaussianSpriteDrawsItsColumn() throws {
+        let distance = 30.0, glow = 1e5
+        func burst(radius: Double, opticalDepth: Double) -> ParticleTestBurst {
+            var m = ParticleMaterial(name: "gaussian test", renderClass: .smoke)
+            m.sprite = .gaussian
+            m.albedo = .black
+            m.emission = ParticleColor(gray: glow)
+            m.opticalDepth = opticalDepth
+            m.turbulence = 0
+            m.fadeIn = 0
+            m.fadeOut = 0
+            m.density = 0
+            m.buoyancy = 0
+            var b = ParticleTestBurst()
+            b.custom = m
+            b.material = m.name
+            b.count = 1
+            b.radius = [radius, radius]
+            b.lifetime = [60, 60]
+            b.ages = [1, 1]
+            return b
+        }
+        // A pixel's area at the puff (the 320 × 200 frame's, 40° tall).
+        let shot = studioShot([], from: Vec3(1, 0.3, 0.2), distance: distance, ev: 20)
+        let pixel = 2 * distance * tan(20 * Double.pi / 180) / Double(shot.height)
+        func expected(radius r: Double, opticalDepth tau: Double) -> Double {
+            let k = GaussianSprite.crossSection(opticalDepth: tau, radius: r)
+            let e = GaussianSprite.extent(centreDepth: tau, radius: r)
+            let n = 4_000, h = e / Double(n)
+            var sum = 0.0
+            for i in 0..<n {
+                let b = (Double(i) + 0.5) * h
+                sum += (1 - exp(-GaussianSprite.drawnColumn(crossSection: k, radius: r, impact: b))) * 2 * Double.pi * b * h
+            }
+            return glow * sum
+        }
+        // Thick ones, and one cross-section K at two radii (its optical
+        // depth its mass): each its own integral. (K is large enough that
+        // R6's OIT layer keeps all but about 1 % of it: fragments of
+        // coverage under about 0.002 are lost to its half floats at 30 m.)
+        let k = 2.0
+        let cases = [(4.0, 3.0), (2.5, 30.0), (2.0, GaussianSprite.centreDepth(crossSection: k, radius: 2)),
+                     (4.0, GaussianSprite.centreDepth(crossSection: k, radius: 4))]
+        for (r, tau) in cases {
+            let drawn = try totalLight(studioShot([burst(radius: r, opticalDepth: tau)], from: Vec3(1, 0.3, 0.2),
+                                                  distance: distance, ev: 20)) / 3 * pixel * pixel
+            let want = expected(radius: r, opticalDepth: tau)
+            print(String(format: "a Gaussian sprite of %.1f m, τ %.2f: %.4g against %.4g (E K %.4g)", r, tau, drawn, want,
+                         glow * GaussianSprite.crossSection(opticalDepth: tau, radius: r)))
+            XCTAssertEqual(drawn, want, accuracy: 0.03 * want, "r \(r) m, τ \(tau)")
+        }
+    }
 }

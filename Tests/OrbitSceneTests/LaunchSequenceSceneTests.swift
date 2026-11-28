@@ -143,9 +143,20 @@ final class LaunchSequenceSceneTests: XCTestCase {
         let requests = run.outputs.flatMap(\.requests)
         XCTAssertGreaterThan(requests.count, 1_000)
         XCTAssertEqual(Set(requests.map(\.seed)).count, requests.count, "one seed per request")
-        print(String(format: "optical depths: jets %.0f, clouds %.0f, start smoke %.0f; cloud albedo %.2f",
+        // Sprite v2: every puff of the pad's carries its optical depth, what
+        // it holds as the medium has it (its soot and condensate's
+        // cross-section, and the droplets' share of it).
+        for name in ["p4 pad exhaust", "p4 ground cloud", "p4 start smoke"] {
+            let made = run.requests(name)
+            XCTAssertFalse(made.isEmpty, name)
+            XCTAssertTrue(made.allSatisfy { $0.crossSection > 0 && (0...1).contains($0.dropletShare) }, name)
+            let shares = made.map(\.dropletShare), sections = made.map(\.crossSection)
+            print(String(format: "%@: cross-sections %.3g-%.3g m², droplets' share up to %.2f", name,
+                         sections.min()!, sections.max()!, shares.max()!))
+        }
+        print(String(format: "the materials' own optical depths: jets %.0f, clouds %.0f, start smoke %.0f",
                      LaunchMaterials.jetOpticalDepth, LaunchMaterials.cloudOpticalDepth,
-                     LaunchMaterials.startSmokeOpticalDepth, LaunchMaterials.cloudAlbedo))
+                     LaunchMaterials.startSmokeOpticalDepth))
     }
 
     // The scenario script's `met:` resumes a count holding short of it, so

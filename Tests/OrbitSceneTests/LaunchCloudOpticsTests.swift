@@ -8,9 +8,9 @@ import OrbitCore
 /// conserves energy where it does; saturation over water is IAPWS-95's; the
 /// adjustment conserves water and heat.
 final class LaunchCloudOpticsTests: XCTestCase {
-    // The two-stream with absorption is C2's (Bohren's, `CloudLighting.
-    // streams`) at albedo 1, at every depth of slabs from thin to very
-    // thick, and its reflectance C1's slab reflectance.
+    // The two-stream is LR5's shared one (`SmokeScattering.streams`), and at
+    // albedo 1 C2's (Bohren's, `CloudLighting.streams`), at every depth of
+    // slabs from thin to very thick, its reflectance C1's slab reflectance.
     func testTwoStreamIsC2sAtAlbedoOne() {
         let c2 = CloudLighting()
         for tau in [0.0, 0.01, 0.5, 3, 30, 300, 3_000] {
@@ -19,6 +19,10 @@ final class LaunchCloudOpticsTests: XCTestCase {
                 let b = c2.streams(depth: f * tau, column: tau)
                 XCTAssertEqual(a.down, b.down, accuracy: 1e-12, "τ \(tau), t \(f * tau)")
                 XCTAssertEqual(a.up, b.up, accuracy: 1e-12, "τ \(tau), t \(f * tau)")
+                let shared = SmokeScattering.streams(depth: f * tau, column: tau, albedo: 0.6, asymmetry: 0.5)
+                let own = LaunchCloudOptics.streams(depth: f * tau, column: tau, albedo: 0.6, asymmetry: 0.5)
+                XCTAssertEqual(own.down, shared.down)
+                XCTAssertEqual(own.up, shared.up)
             }
             let slab = LaunchCloudOptics.slab(column: tau, albedo: 1, asymmetry: c2.asymmetry)
             XCTAssertEqual(slab.reflectance, CloudOptics.slabReflectance(opticalDepth: tau, asymmetry: c2.asymmetry),
@@ -29,8 +33,8 @@ final class LaunchCloudOpticsTests: XCTestCase {
 
     // Absorbing (soot), the slab conserves energy: what enters its top less
     // what leaves it, up through the top and down through the bottom, is
-    // what it absorbs, (1 − ω) ∫(F↓ + F↑) dτ; a semi-infinite slab reflects
-    // (γ1 − k)/γ2; and the thick branch joins the thin one.
+    // what it absorbs, the beam's (1 − ω) e^(−t) and the diffuse streams' D
+    // (1 − ω) at the diffusivity D = 5/3, integrated over the depth.
     func testTwoStreamConservesEnergyWhenAbsorbing() {
         for (omega, g) in [(0.99, 0.85), (0.72, 0.8), (0.2, 0.4)] {
             for tau in [0.3, 4.0, 40] {
@@ -38,22 +42,13 @@ final class LaunchCloudOpticsTests: XCTestCase {
                 let n = 20_000, dt = tau / Double(n)
                 var absorbed = 0.0
                 for i in 0..<n {
-                    let f = LaunchCloudOptics.streams(depth: (Double(i) + 0.5) * dt, column: tau, albedo: omega,
-                                                      asymmetry: g)
-                    absorbed += (1 - omega) * (f.down + f.up) * dt
+                    let t = (Double(i) + 0.5) * dt
+                    let f = LaunchCloudOptics.streams(depth: t, column: tau, albedo: omega, asymmetry: g)
+                    absorbed += (1 - omega) * (exp(-t) + SmokeScattering.diffusivity * (f.down - exp(-t) + f.up)) * dt
                 }
                 XCTAssertEqual(1 - s.reflectance - s.transmittance, absorbed, accuracy: 1e-6, "ω \(omega), τ \(tau)")
                 XCTAssertLessThan(s.reflectance + s.transmittance, 1)
             }
-            let b = (1 - g) / 2, g1 = 1 - omega * (1 - b), g2 = omega * b, k = (g1 * g1 - g2 * g2).squareRoot()
-            let deep = LaunchCloudOptics.slab(column: 1e4, albedo: omega, asymmetry: g)
-            XCTAssertEqual(deep.reflectance, (g1 - k) / g2, accuracy: 1e-9)
-            // Either side of the switch to the thick branch, kτ = 30.
-            let tau = 30 / k
-            let a = LaunchCloudOptics.streams(depth: 0.3 * tau, column: tau * (1 - 1e-9), albedo: omega, asymmetry: g)
-            let c = LaunchCloudOptics.streams(depth: 0.3 * tau, column: tau * (1 + 1e-9), albedo: omega, asymmetry: g)
-            XCTAssertEqual(a.down, c.down, accuracy: 1e-7)
-            XCTAssertEqual(a.up, c.up, accuracy: 1e-7)
         }
     }
 
@@ -86,6 +81,25 @@ final class LaunchCloudOpticsTests: XCTestCase {
         // Cold soot gives off nothing; hot soot its absorption's blackbody.
         XCTAssertEqual(LaunchCloudOptics.emission(.init(condensate: 0, soot: 1e-5, temperature: 290)).luminance, 0)
         XCTAssertGreaterThan(LaunchCloudOptics.emission(.init(condensate: 0, soot: 1e-5, temperature: 1_200)).luminance, 0)
+    }
+
+    // A puff carries the deluge's spray as well as its soot and condensate
+    // (sprite v2 with #115's `SprayDrops`): the spray's geometric
+    // cross-section, 3/(ρ_w D) a kilogram, added to the rest and counted
+    // with the droplets in the share that scatters.
+    func testPuffCarriesTheSpray() {
+        let puff = LaunchCloudOptics.puff(condensate: 1e-3, soot: 1e-5, spray: 0.3)
+        XCTAssertEqual(puff.crossSection, 0.15 + 0.1 + 0.3, accuracy: 1e-12)
+        XCTAssertEqual(puff.dropletShare, 0.45 / 0.55, accuracy: 1e-12)
+        XCTAssertEqual(LaunchCloudOptics.puff(condensate: 1e-3, soot: 1e-5).crossSection, 0.25, accuracy: 1e-12)
+        let air = (rho: 1.17, temperature: 300.0, pressure: 101_325.0, humidity: 0.01)
+        let dry = GroundCloudField.carried(exhaust: 0, water: 0, smoke: 0, soot: 1e-5, heat: 0, volume: 1, ambient: air)
+        let wet = GroundCloudField.carried(exhaust: 0, water: 0, smoke: 0, soot: 1e-5, heat: 0, spray: 0.02,
+                                           sprayDiameter: 100e-6, volume: 1, ambient: air)
+        let spray = 0.02 * 3 / (SprayDrops.waterDensity * 100e-6)
+        XCTAssertEqual(wet.crossSection - dry.crossSection, spray, accuracy: 1e-12)
+        XCTAssertEqual(wet.dropletShare, (wet.crossSection - dry.crossSection * (1 - dry.dropletShare))
+                       / wet.crossSection, accuracy: 1e-12)
     }
 
     // The soot is LR5's one model (decision 12, `KeroseneSoot`): what the

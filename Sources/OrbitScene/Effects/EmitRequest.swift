@@ -93,6 +93,14 @@ public struct EmitRequest: Equatable {
     /// unless it is a held flash (`FlashHold`).
     public var ages: ClosedRange<Double> = 0...0
     public var seed: UInt32 = 0
+    /// A Gaussian sprite's (`ParticleSprite.gaussian`) optical depth from
+    /// what it carries: each particle's extinction cross-section, m² (its
+    /// soot's and droplets' mass times their mass extinction), kept as it
+    /// grows; 0 for the material's `opticalDepth` at its spawn radius. And
+    /// its droplets' share of it, 0...1, which sets its albedo and
+    /// asymmetry between the material's and its droplets'.
+    public var crossSection = 0.0
+    public var dropletShare = 0.0
 
     public init(anchor: EffectAnchorID, material: ParticleMaterialID, count: Int) {
         self.anchor = anchor

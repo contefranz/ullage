@@ -229,17 +229,16 @@ density; a hot, light one faster, as a light jet's near field is).
   speed, 0.7 of its half-width, and the temperature its heat gives the
   volume it carries (the trench's and the deck's alike: the heat their
   clouds get, once their water has boiled); as many as fill 30 % of that
-  volume (L, the look's density). Their optical depth is the exhaust's soot
-  and water across an eddy at full thrust, about 150. The deck's take their
-  speed and volume from GroundCloud's deck lobe, its layer's
-  (`GroundCloud.jetSpeed`, `jetFeed`).
+  volume (L, the look's density). Each carries its share of what the jet
+  carries out a second (sprite v2, below). The deck's take their speed and
+  volume from GroundCloud's deck lobe, its layer's (`GroundCloud.jetSpeed`,
+  `jetFeed`).
 - The clouds' eddies (`p4 ground cloud`) are born inside the thermals,
   a fifth of their radius, with the cloud's rise and the wind and its
-  growth, living 20-32 s; as many as keep 3 × its volume covered (L) while
-  the water and soot it carries (the exhaust's 0.34 kg of water a kilogram,
-  the boiled deluge, 0.5 % soot: L) hide what is behind, fewer after. A
-  stem of eddies rises from each jet's end into its cloud while it is fed.
-  Their albedo is their water's and soot's, 0.69.
+  growth, living 20-32 s; as many as keep 3 × its volume covered (L), each
+  its share of what the lobe holds, so a thin cloud's eddies are faint, not
+  few. A stem of eddies rises from each jet's end into its cloud while it
+  is fed, each the jet's fluid at its front.
 - The clouds' eddies are born moving with their lobe: placed back along its
   motion by their ages (`sourceVelocity`), nothing added on.
 - A rebuilt history (a snapshot, a reset) integrates the clouds from the
@@ -258,6 +257,97 @@ running serial (`LaunchEffects.nextSeed`, `ParticleRandom`), and the
 continuous emitters' counts carry their fractions, so neither the emission
 nor the noise repeats; the eddies' ages are stratified within each slice,
 their positions and radii drawn per particle.
+
+## Sprite v2 (look round 2, LR4's A0)
+
+P4's pad exhaust, ground cloud, start smoke, ignition flash and cold vapour
+are Gaussian sprites (`ParticleSprite.gaussian`, `GaussianSprite`; P3's
+other smoke keeps its billboards). They draw the pad's cloud until
+`LaunchCloudPass` lands, and at the tiers that do not march it after.
+
+- **Optical depth from mass.** Each puff carries its extinction
+  cross-section (`EmitRequest.crossSection`): its soot at the medium's 10
+  m²/g and the condensate the saturation adjustment of its mixture leaves
+  on 10 µm droplets (`GroundCloudField.carried`, `LaunchCloudOptics.puff`),
+  the medium's own content. A jet's eddy takes its share of what the jet
+  carries out a second, mixed into the volume it brings; a cloud's eddy its
+  share of what its lobe holds, its mixture's mean and the deluge's spray
+  it carries (`SprayDrops`, geometric at the drops' mass-mean diameter,
+  scattering with the droplets' phase: L, 0.87 against 0.85); a stem's the
+  jet's fluid at its front (the jets carry no spray); the start smoke's its
+  share of the gas generators' soot. The cross-section is kept as the puff grows. P4's old rule (all
+  the water condensed, 0.5 % soot, a fixed 30 through a cloud eddy, fewer
+  eddies as a cloud thins: L) is gone.
+- **Its albedo** is its content's: the droplets' share of its extinction
+  (`EmitRequest.dropletShare`, a byte of the particle) between the soot's
+  0.25 (P2's, warm-tinted: L) and the droplets' 1, the asymmetry weighted
+  by the scattering (`LaunchCloudOptics.optics`' rule).
+- **Its shape** is an isotropic Gaussian, σ a third of its radius (which
+  holds 97 % of its mass). Its column at impact b is the closed-form line
+  integral K/(2πσ²) e^(−b²/2σ²), with no sphere normal, drawn out to where
+  it falls to 0.01 (at most twice its radius), softened to nothing over the
+  last 15 % of that (L, the overdraw).
+- **Soft depth.** The near plane and the scene (the texel's footprint's
+  farthest depth, LR0) cut the ray exactly: the column in front of them is
+  the Gaussian's error function (`orbit_erf`). From its far side, its
+  centre's view depth plus its extent, no scene cuts it: its clip code.
+- **Light**, at one shading point: where light falling as e^(−x) from the
+  visible entry is centred, −ln((1 + e^(−τ))/2) deep (placed on the
+  Gaussian by the logistic inverse of its distribution). There:
+  - the Sun's single scattering through the puff's own closed-form column
+    to the point, which lights its sunward side and shadows the other with
+    no normal;
+  - its many scatterings, LR5's two-stream (`SmokeScattering`) of the chord
+    to the Sun through the centre, taken at three depths per puff and
+    interpolated by the point's;
+  - the sky's SH9 along its dominant axis and the plume lights (each a
+    line of isotropic elements, R2's), through the centre;
+  - any glow.
+
+  One point and the centre's chord are L: the cost of a sprite against a
+  march. A first version shaded four of the header's segments each by the
+  whole source function; it cost 11 times P3's billboards at T+8 s.
+
+**Cost** (`LaunchEffectsCostTests`, 60 rounds at 3024×1964, High, P4's share
+with R6's slots running anyway), against P3's billboards:
+
+| phase | billboards | Gaussian sprites | puffs drawn |
+|---|---|---|---|
+| pad, T+0.3-2.8 s | 0.17 ms | 0.43 ms | 1,070 |
+| T+4-6.5 s | 0.27 ms | 0.47 ms | 3,680 |
+| T+8-10.5 s | 2.19 ms | 4.15 ms | 25,600 |
+| T+15-17.5 s | 0.78 ms | 1.20 ms | 1,480 |
+| T+30-32.5 s | 0.08 ms | 0.05 ms | 4 |
+
+At T+8 s up to the scene's cut it costs 1.9 ms (under the billboards' whole
+2.2); the self-shadowing at the shading point about 1 ms more, and the 3-D
+noise sample about 1.2 ms (2.9 ms without it). Moving the quad's edge from
+1/255 to 0.01 saved about 0.1 ms. After `LaunchCloudPass` the pad cloud's
+puffs are drawn only where it is not marched.
+- **Noise.** Its depth is modulated by the volume noise sampled in 3-D at
+  the shading point, in the world's axes about the puff: it turns with
+  neither the camera nor the view (P3's depth of modulation, L).
+
+`GaussianSpriteTests` and `ParticleRenderTests.testGaussianSpriteDrawsItsColumn`
+hold it: a glowing puff's light summed over the image is E ∫(1 − e^−τ) dA
+within 1 % (thick, and one cross-section at two radii). R6's OIT layer
+loses fragments of coverage under about 0.002 at 30 m to its half floats
+(a thin puff of central depth 0.008 lost a quarter of its light), billboards
+and Gaussian sprites alike: for R6.
+
+What the sprites now show is the medium's physics, with #115's soot and
+spray. Near the pad there is no condensate, and the clouds are the soot's
+grey, as the S-IC static firings' "dark gray":
+- **The trench's clouds** have an albedo of about 0.27. The spray is 2-6 %
+  of their extinction, and the soot's depth through them is 4-5.
+- **The deck's cloud** is lighter while the deluge's spray is in it. The
+  drops are about half of its extinction at T+8 s and an eighth at
+  T+20 s, and its albedo goes from 0.59 at T+8 s through 0.52 at T+10 s
+  and 0.42 at T+15 s to 0.35 at T+20 s.
+- **The trench jets' stems** turn to droplets once the deluge takes the
+  jets' heat: up to 0.98 of a puff's extinction from T+20 s.
+- **From T+25 s** the spray is gone, and both clouds are the soot's 0.25
+  until they condense aloft.
 
 ## The launch cloud's medium (look round 2, LR4)
 
@@ -374,14 +464,14 @@ exhaust strikes it, as far as the heat goes.
   surface's vapour by T/T_r (1.13 across 40 K), putting the drop 1.8 K too
   cold and its rate about 5 % high. The root is bracketed below the
   boiling point, which keeps it off a false root above water's critical
-  point, in the clouds' first seconds after ignition at up to about
-  1,300 K (`testDropStaysBelowBoilingInHotAir`). Stefan's flow is on both
+  point, which the trench's cloud passes in its first seconds
+  (`testDropStaysBelowBoilingInHotAir`). Stefan's flow is on both
   the heat and the vapour, (K/c_pv) ln(1 + B_T) = ρ D_v ln(1 + B_M)
   (Spalding's transfer numbers, as Abramzon and Sirignano 1989 put them),
   and the film's properties are at the 1/3 rule's temperature and
   composition (Hubbard, Denny and Mills 1975), M: with the air's own the
-  drops evaporated 1.17 times too fast at 415 K and 2.1-2.5 times at
-  1,000-1,250 K, the clouds' first seconds. The film's conductivity and
+  drops evaporated 1.17 times too fast at 415 K, 1.36 at 520 K and
+  2.1-2.5 times at 1,000-1,250 K. The film's conductivity and
   diffusivity are the air's, extrapolated, the steam's own left out (L);
   the vapour's specific heat JANAF's. The rate is ventilated as they fall
   at their terminal speed (Pruppacher and Klett 1997; Gunn and Kinzer
@@ -392,7 +482,7 @@ exhaust strikes it, as far as the heat goes.
   and takes its latent heat from the cloud's buoyancy. A cloud's drops
   are of every age: their count falls as the oldest are gone, N over a
   fresh drop's life (a population closure, L). Where a fresh drop lasts
-  less than four of `GroundCloud`'s 50 ms steps, as at 650-1,500 K, the
+  less than four of `GroundCloud`'s 50 ms steps, as above about 770 K, the
   spray takes sub-steps of a quarter of its life with the feed spread
   across them, within 10 % of a step a hundred times finer
   (`testSprayStepMatchesAFineStep`); one step thinned too far there,
@@ -412,8 +502,8 @@ and deeper in the deck's:
 - the trench's north cloud is born dense where the exhaust first meets
   the deluge's water: a chord through it is about 6 deep in spray at
   T−2.5 s, while it is 11 m across and at 415-520 K, where the drops last
-  half a second or more. As it grows and its gas passes 650 K, where they
-  last 60-280 ms, it thins: 1.0 at T−2 s, 0.33 at T−1.5 s, 0.19 at T+0.
+  half a second or more. As it grows and its gas passes 650 K (to
+  730 K), where they last about 225-285 ms, it thins: 1.0 at T−2 s, 0.33 at T−1.5 s, 0.19 at T+0.
   From T+0 to T+22.5 s it is 0.13-0.19 deep;
 - the deck's cloud, small while the deck's 50,000 gpm feed it, is 2.8 deep
   at T+7 s, 2.3 at T+10 s, 1.7 at T+15 s and 0.9 at T+20 s, and holds a
@@ -552,8 +642,8 @@ white near the pad may be, is Franz's call.
   both L).
 - The phase: C2's approximate Mie at 20 µm, blended with soot's
   Henyey-Greenstein at 0.4 (L).
-- Multiple scattering: a two-stream with absorption, C2's exactly at albedo
-  1.
+- Multiple scattering: LR5's shared two-stream (`SmokeScattering.streams`,
+  below), C2's exactly at albedo 1.
 - Emission: hot soot's blackbody.
 
 `EffectMedium` packs the primitives into Float records for the pass, with

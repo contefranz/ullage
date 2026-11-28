@@ -1,7 +1,8 @@
 // GPU particles (track P3 owns this module): the emit, simulate and compact
 // kernels, the three render classes (additive streaks at full resolution,
-// smoke through R6's OIT layer, chunks in the opaque pass), the volume
-// noise, and the self-test's golden kernels. The physics mirrors OrbitCore's
+// smoke through R6's OIT layer, as P3's billboards or LR4's Gaussian sprites,
+// chunks in the opaque pass), the volume noise, and the self-test's golden
+// kernels. The physics mirrors OrbitCore's
 // ParticlePhysics and ParticleKinematics, and the sampling OrbitScene's
 // EmitSampler, line for line; ParticleSystem.swift and EffectAnchors.swift
 // hold the Swift mirrors of the structs. Radiance is linear light (cd/m²)
@@ -12,8 +13,10 @@ let particleShaderSource = #"""
 struct Particle {
     float4 positionRadius;   // xyz: relative to its anchor (m, anchor axes), w: radius (m)
     float4 velocityAge;      // xyz: relative to its anchor (m/s), w: age (s)
-    packed_float3 state;     // x: lifetime (s), y: temperature (K), z: spawn radius (m)
+    packed_float3 state;     // x: lifetime (s), y: temperature (K), z: spawn radius (m); a Gaussian sprite's
+                             // extinction cross-section (m²)
     uint packed;             // bits 0-5 material, 6-13 anchor, 14-15 frames shown past its lifetime, 16-31 look seed
+                             // (a Gaussian sprite's: 16-23, and 24-31 its droplets' share of its extinction, /255)
 };
 
 struct ParticleMaterial {
@@ -21,8 +24,10 @@ struct ParticleMaterial {
     float4 emission;         // rgb: cd/m², w: the temperature it is given at (K; 0: fixed)
     float4 look;             // x: optical depth at spawn, y: HG g, z: fade in, w: fade out (lifetime fractions)
     float4 motion;           // x: density (kg/m³; 0 gas parcel), y: Cd, z: buoyancy, w: entrainment α
-    float4 thermal;          // x: spread rate (m/s), y: cooling time (s; < 0 none), z: 1 sublimates, w: flags (1 flash, 2 killed at ground)
-    float4 shape;            // x: streak time (s), y: chunk shape (0 plate, 1 tetrahedron), z: chunk aspect, w: spin (rad/s)
+    float4 thermal;          // x: spread rate (m/s), y: cooling time (s; < 0 none), z: 1 sublimates, w: flags (1 flash,
+                             // 2 killed at ground, 4 a Gaussian sprite)
+    float4 shape;            // x: streak time (s), y: chunk shape (0 plate, 1 tetrahedron), z: chunk aspect, w: spin (rad/s);
+                             // a Gaussian sprite's x: noise depth, y: droplets' albedo, z: their asymmetry
 };
 
 struct ParticleAnchor {
@@ -46,7 +51,8 @@ struct ParticleRequest {
     float4 velocity;         // xyz: added (m/s), w: lifetime's lower bound (s)
     float4 sourceVelocity;   // xyz, w: lifetime's upper bound (s)
     float4 sourceAcceleration; // xyz, w: ages' lower bound (s)
-    float4 ages;             // x: ages' upper bound (s), y: count
+    float4 ages;             // x: ages' upper bound (s), y: count, z: a Gaussian sprite's extinction cross-section
+                             // (m²; 0 the material's), w: its droplets' share of it
     uint4 ids;               // x: material, y: anchor, z: seed, w: its first particle's index among the frame's
 };
 
@@ -70,6 +76,7 @@ struct ParticleFrame {
 #define PARTICLE_CLASS_CHUNK 2
 #define PARTICLE_FLAG_FLASH 1u
 #define PARTICLE_FLAG_GROUND 2u
+#define PARTICLE_FLAG_GAUSSIAN 4u
 #define PARTICLE_NO_DRAG 1e30
 #define PARTICLE_AIR_LEVELS 64
 #define PARTICLE_AIR_TOP 100000.0
@@ -78,11 +85,17 @@ struct ParticleFrame {
 #define PARTICLE_ADIABATIC 0.2857             // R / cp of dry air
 #define PARTICLE_EXPANSION 0.4                // γ - 1 of a cloud spreading into vacuum
 #define PARTICLE_STREAK_MIN_PIXELS 3.0        // a streak's least width
+#define PARTICLE_GAUSSIAN_SIGMA (1.0 / 3.0)   // a Gaussian sprite's sigma over its radius (GaussianSprite)
+#define PARTICLE_GAUSSIAN_EXTENT 2.0          // its quad's largest half-size over its radius
+#define PARTICLE_GAUSSIAN_EDGE 0.01           // the column its quad reaches out to
 
 inline uint particle_materialIndex(uint p) { return p & 63u; }
 inline uint particle_anchorIndex(uint p) { return (p >> 6) & 255u; }
 inline uint particle_shown(uint p) { return (p >> 14) & 3u; }
 inline uint particle_lookSeed(uint p) { return p >> 16; }
+inline bool particle_isGaussian(device const ParticleMaterial &m) {
+    return (uint(m.thermal.w) & PARTICLE_FLAG_GAUSSIAN) != 0u;
+}
 inline uint particle_pack(uint m, uint a, uint shown, uint seed) {
     return (m & 63u) | ((a & 255u) << 6) | ((min(shown, 3u) & 3u) << 14) | ((seed & 0xffffu) << 16);
 }
@@ -513,6 +526,8 @@ inline bool particle_drawn(float3 p, float3 v, float radius, float temperature, 
         reach = length(trail) + width;
     } else if (c == PARTICLE_CLASS_CHUNK && m.shape.y < 0.5) {
         reach = radius * sqrt(2.0 + m.shape.z * m.shape.z);
+    } else if (c == PARTICLE_CLASS_SMOKE && particle_isGaussian(m)) {
+        reach = PARTICLE_GAUSSIAN_EXTENT * radius;
     }
     if (depth < -reach) { return false; }
     if (abs(q.x) - reach * sqrt(1.0 + tx * tx) > depth * tx) { return false; }
@@ -656,8 +671,17 @@ kernel void particle_emit(device Particle *particles [[buffer(0)]],
     Particle p;
     p.positionRadius = float4(s.position, s.radius);
     p.velocityAge = float4(s.velocity, sp.age);
-    p.state = packed_float3(sp.lifetime, s.temperature, sp.radius);
-    p.packed = particle_pack(mi, ai, shown, sp.seed >> 16);
+    // A Gaussian sprite keeps its extinction cross-section (GaussianSprite):
+    // its request's, or its material's optical depth at its spawn radius,
+    // tau 2 pi sigma^2 with sigma r / 3; and its droplets' share.
+    float spawn = sp.radius;
+    uint seed = sp.seed >> 16;
+    if (particle_isGaussian(m)) {
+        spawn = r.ages.z > 0.0 ? r.ages.z : m.look.x * 2.0 * M_PI_F * sp.radius * sp.radius / 9.0;
+        seed = ((sp.seed >> 16) & 255u) | (uint(round(clamp(r.ages.w, 0.0, 1.0) * 255.0)) << 8);
+    }
+    p.state = packed_float3(sp.lifetime, s.temperature, spawn);
+    p.packed = particle_pack(mi, ai, shown, seed);
     particles[index] = p;
     atomic_fetch_add_explicit(&counters[PARTICLE_COUNTER_EMITTED], 1u, memory_order_relaxed);
     bool drawn = particle_drawn(s.position, s.velocity, s.radius, s.temperature, sp.age, sp.lifetime, m, an, pf, frame);
@@ -879,6 +903,20 @@ vertex ParticleSmokeOut particle_smoke_vertex(uint vid [[vertex_id]], uint iid [
     float3 centre = (frame.view * float4(p.world, 0.0)).xyz;
     float3 q = centre + float3(k * p.radius, 0.0);
     ParticleSmokeOut o;
+    if (particle_isGaussian(m)) {
+        // Drawn by particle_gaussian_*.
+        o.position = float4(2.0, 2.0, 2.0, 1.0);
+        o.corner = k;
+        o.viewDepth = 0.0;
+        o.radius = 0.0;
+        o.tau = 0.0;
+        o.phase = 0.0;
+        o.sunLight = float3(0.0);
+        o.ambient = float3(0.0);
+        o.sunView = float3(0.0, 0.0, 1.0);
+        o.noiseOrigin = float3(0.0);
+        return o;
+    }
     o.position = frame.projection * float4(q, 1.0);
     o.corner = k;
     o.viewDepth = -q.z;
@@ -936,6 +974,203 @@ fragment EffectOITOut particle_smoke_fragment(ParticleSmokeOut in [[stage_in]],
     float thin = exp(-tau);
     float3 c = (in.sunLight * (in.phase * thin + wrap / M_PI_F * (1.0 - thin)) + in.ambient) * frame.exposure.x;
     return orbit_oitOutput(float4(c * alpha, alpha), in.viewDepth, clip, e);
+}
+
+// ---------------------------------------------------- Gaussian sprites ---
+// Sprite v2 (look round 2, LR4's A0; OrbitScene's GaussianSprite mirrors
+// it): an isotropic Gaussian medium of the particle's extinction
+// cross-section, sigma a third of its radius. Its column is the closed-form
+// line integral along the pixel's ray, with no sphere normal, softened to
+// nothing over its quad's last 15 %, and cut exactly where the scene and the
+// near plane cut the ray (the error function of GaussianMediumCommon). It
+// is shaded at one point, where light falling as e^-tau from the visible
+// entry is centred: the Sun's single scattering through the puff's own
+// closed-form column to it, its many scatterings by the two-stream of the
+// puff's chord to the Sun (three depths taken per puff, interpolated by the
+// point's), the sky's SH9 and the plume lights through the puff's centre,
+// and any glow; its depth modulated by the volume noise sampled in 3-D
+// there, in the world's axes about the puff (it turns with neither the
+// camera nor the view). Through R6's OIT pair at half resolution, as P3's
+// billboards.
+
+struct ParticleGaussianOut {
+    float4 position [[position]];
+    float3 world;                // camera-relative, the quad's point (m)
+    float3 centre [[flat]];      // camera-relative (m)
+    float4 medium [[flat]];      // x: sigma (m), y: the column through its centre, z: its extent (m), w: the centre's view depth (m)
+    float3 direct [[flat]];      // albedo x the Sun (lux) x the phase: the Sun's single scattering before its column
+    float3 diffuse0 [[flat]];    // the Sun's many scatterings at the depths 0, half and all of its chord to the Sun
+    float3 diffuse1 [[flat]];
+    float3 diffuse2 [[flat]];
+    float3 steady [[flat]];      // the sky's and the plume lights' light through its centre, and its glow (cd/m2)
+    float4 noise [[flat]];       // xyz: its place in the noise (tiles), w: the noise's depth (the material's)
+};
+
+// A plume light's light scattered at the puff's centre c towards the eye
+// along d (cd/m2 per unit extinction, before the albedo): its fluence as a
+// line of isotropic elements, (I/L)/d (atan(u1/d) - atan(u0/d)) with d the
+// distance from its axis (its column's radius added in quadrature), I/d^2
+// for a short one; through the puff's half column tau / 2, singly scattered
+// by the phase and many times by the two-stream, as the Sun.
+inline float3 particle_plumeLight(float3 c, float3 d, float tau, float3 w, float g, LocalLight light) {
+    float3 toLight = light.positionRadius.xyz - c;
+    float range = light.intensity.w, dc = length(toLight);
+    if ((range > 0.0 && dc > range) || dc <= 1e-3) { return float3(0.0); }
+    float fall = range > 0.0 ? saturate(1.0 - pow(dc / range, 4.0)) : 1.0;
+    float radius = max(light.positionRadius.w, 1e-3), len = light.axisLength.w;
+    float fluence;
+    if (len > 1e-3) {
+        float3 axis = light.axisLength.xyz;
+        float foot = -dot(toLight, axis);
+        float3 across = toLight + axis * foot;
+        float dp = sqrt(dot(across, across) + radius * radius);
+        fluence = (atan((0.5 * len - foot) / dp) - atan((-0.5 * len - foot) / dp)) / (len * dp);
+    } else {
+        fluence = 1.0 / (dc * dc + radius * radius);
+    }
+    float cosView = dot(d, toLight / dc);
+    float3 scattered = orbit_smokePhase(cosView, g) * exp(-0.5 * tau)
+        + orbit_smokeSunDiffuse(0.5 * tau, tau, cosView, w, g);
+    return light.intensity.rgb * (fluence * fall) * scattered;
+}
+
+vertex ParticleGaussianOut particle_gaussian_vertex(uint vid [[vertex_id]], uint iid [[instance_id]],
+                                                    device const Particle *particles [[buffer(0)]],
+                                                    device const uint *lists [[buffer(1)]],
+                                                    device const ParticleAnchor *anchors [[buffer(2)]],
+                                                    device const ParticleMaterial *materials [[buffer(3)]],
+                                                    constant ParticleFrame &pf [[buffer(4)]],
+                                                    constant FrameUniforms &frame [[buffer(ORBIT_BUFFER_FRAME)]],
+                                                    constant AtmosphereUniforms &atmosphere [[buffer(ORBIT_BUFFER_ATMOSPHERE)]],
+                                                    constant LightingUniforms &lighting [[buffer(ORBIT_BUFFER_LIGHTING)]]) {
+    float2 corners[4] = {float2(-1, -1), float2(1, -1), float2(-1, 1), float2(1, 1)};  // a triangle strip
+    ParticleView p = particle_view(particles, lists[PARTICLE_CLASS_SMOKE * pf.counts.x + iid], anchors);
+    device const ParticleMaterial &m = materials[p.material];
+    device const ParticleAnchor &an = anchors[p.anchor];
+    ParticleGaussianOut o;
+    o.world = float3(0.0);
+    o.centre = p.world;
+    o.medium = float4(1.0, 0.0, 0.0, 0.0);
+    o.direct = float3(0.0);
+    o.diffuse0 = float3(0.0);
+    o.diffuse1 = float3(0.0);
+    o.diffuse2 = float3(0.0);
+    o.steady = float3(0.0);
+    o.noise = float4(0.0);
+    if (!particle_isGaussian(m)) {
+        // Drawn by particle_smoke_*.
+        o.position = float4(2.0, 2.0, 2.0, 1.0);
+        return o;
+    }
+    // Its cross-section, faded in and out over the material's fractions of
+    // its lifetime (P3's fade on its optical depth); the column through its
+    // centre K / (2 pi sigma^2); its quad out to where that falls to 0.01,
+    // at least its 3-sigma radius, at most twice its radius.
+    float radius = max(p.radius, 1e-4), sigma = PARTICLE_GAUSSIAN_SIGMA * radius;
+    float k = p.spawnRadius * particle_fade(m, p.age, p.lifetime);
+    float tau = k / (2.0 * M_PI_F * sigma * sigma);
+    float reach = tau > PARTICLE_GAUSSIAN_EDGE ? sigma * sqrt(2.0 * log(tau / PARTICLE_GAUSSIAN_EDGE)) : 0.0;
+    float extent = min(max(reach, 3.0 * sigma), PARTICLE_GAUSSIAN_EXTENT * radius);
+    // The quad in the centre's plane, wide enough for the sphere of that
+    // extent as the camera sees it (at most 3.2 times, near it).
+    float3 c = (frame.view * float4(p.world, 0.0)).xyz;
+    float dc = length(c);
+    float grow = dc > 1.05 * extent ? dc / sqrt(dc * dc - extent * extent) : 3.2;
+    float h = extent * min(grow, 3.2);
+    float3 q = c + float3(corners[vid] * h, 0.0);
+    o.position = frame.projection * float4(q, 1.0);
+    float3x3 rotation = float3x3(frame.view[0].xyz, frame.view[1].xyz, frame.view[2].xyz);
+    o.world = transpose(rotation) * q;
+    o.medium = float4(sigma, tau, extent, -c.z);
+    // Its albedo and asymmetry: its droplets' share of its extinction
+    // between the material's (its soot's) and its droplets' (GaussianSprite.optics).
+    float f = float((p.seed >> 8) & 255u) / 255.0;
+    float3 dry = m.albedo.rgb;
+    float wet = f * m.shape.y, rest = (1.0 - f) * (dry.r + dry.g + dry.b) / 3.0;
+    float g = wet + rest > 0.0 ? (wet * m.shape.z + rest * m.look.y) / (wet + rest) : m.look.y;
+    float3 albedo = dry * (1.0 - f) + m.shape.y * f;
+    // The light, taken once for the puff along the ray to its centre: the
+    // Sun's single scattering (its column applied per pixel), its many
+    // scatterings at three depths of the puff's chord to the Sun, the sky's
+    // SH9 through its centre along its dominant axis, the plume lights.
+    float3 v = p.world / max(length(p.world), 1e-6);
+    float3 sun = particle_sun(frame, atmosphere, an);
+    float cosView = dot(v, frame.sunDirection.xyz);
+    o.direct = albedo * sun * orbit_smokePhase(cosView, g);
+    o.diffuse0 = albedo * sun * orbit_smokeSunDiffuse(0.0, tau, cosView, albedo, g);
+    o.diffuse1 = albedo * sun * orbit_smokeSunDiffuse(0.5 * tau, tau, cosView, albedo, g);
+    o.diffuse2 = albedo * sun * orbit_smokeSunDiffuse(tau, tau, cosView, albedo, g);
+    SmokeAmbient a = orbit_smokeAmbient(lighting, v, g, atmosphere.skyIrradiance.rgb / M_PI_F);
+    float3 steady = albedo * orbit_smokeAmbientDiffuse(0.5 * tau, tau, dot(v, a.axis), albedo, g, a.up, a.down,
+                                                       a.inScatter);
+    int lights = min(int(lighting.lightCount.x), ORBIT_MAX_LOCAL_LIGHTS);
+    for (int i = 0; i < lights; i++) { steady += albedo * particle_plumeLight(p.world, v, tau, albedo, g, lighting.lights[i]); }
+    o.steady = steady + particle_emission(m, p.temperature);
+    float s = float(p.seed & 255u);
+    o.noise = float4(float3(fract(s * 0.618034), fract(s * 0.414214), fract(s * 0.732051)) * 4.0, m.shape.x);
+    return o;
+}
+
+fragment EffectOITOut particle_gaussian_fragment(ParticleGaussianOut in [[stage_in]],
+                                                 constant FrameUniforms &frame [[buffer(ORBIT_BUFFER_FRAME)]],
+                                                 constant EffectSlotUniforms &e [[buffer(ORBIT_EFFECT_BUFFER_SLOTS)]],
+                                                 constant ParticleFrame &pf [[buffer(4)]],
+                                                 texture2d<float> halfResDepth [[texture(ORBIT_EFFECT_TEXTURE_HALFRES_DEPTH)]],
+                                                 texture3d<float> noise [[texture(0)]],
+                                                 sampler noiseSampler [[sampler(0)]]) {
+    float sigma = in.medium.x, tau0 = in.medium.y, extent = in.medium.z;
+    // The pixel's ray from the camera, measured from its nearest approach
+    // to the centre (t = 0 there, where the line's Gaussian peaks).
+    float3 d = normalize(in.world);
+    float tc = dot(in.centre, d);
+    float3 miss = d * tc - in.centre;
+    float b2 = dot(miss, miss);
+    if (b2 >= extent * extent) { discard_fragment(); }
+    // The whole line's column, softened to nothing over the last 15 % of
+    // the extent (GaussianSprite.column).
+    float line = tau0 * exp(-0.5 * b2 / (sigma * sigma)) * (1.0 - smoothstep(0.85 * extent, extent, sqrt(b2)));
+    // Under a thousandth it would not show (and R6's OIT layer loses under
+    // about 0.002 at 30 m to its half floats).
+    if (line <= 1e-3) { discard_fragment(); }
+    // The near plane and the scene (at the texel's footprint's farthest
+    // depth, LR0) cut it exactly: its error function where they fall within it.
+    float cosForward = max(-dot(d, float3(frame.view[0].z, frame.view[1].z, frame.view[2].z)), 1e-3);
+    float scene = orbit_effectSceneDistance(uint2(in.position.xy), halfResDepth, frame);
+    float tNear = frame.camera.x / cosForward - tc, tScene = scene / cosForward - tc;
+    float k = 0.70710678 / sigma;
+    float entry = tNear > -extent ? orbit_erf(tNear * k) : -1.0;
+    float exit = tScene < extent ? orbit_erf(tScene * k) : 1.0;
+    if (line * 0.5 * (1.0 - entry) <= 1e-3) { discard_fragment(); }
+    // From its far side on no scene cuts it (its clip code, LR0); a puff
+    // the texel's scene hides entirely still writes its cut code.
+    float clip = orbit_clipCode(in.medium.w + extent, scene);
+    float tau = line * 0.5 * max(exit - entry, 0.0);
+    if (tau <= 1e-3) {
+        if (clip > 0.0) { discard_fragment(); }
+        return orbit_oitOutput(float4(0.0), in.medium.w, 0.0, e);
+    }
+    // The shading point: the depth from the visible entry where light
+    // falling as e^-x from it is centred, -ln((1 + e^-tau)/2) (as tau/(2 +
+    // tau/ln 2), exact as tau goes to 0 and to infinity, 0.29 against 0.38
+    // at 1), its share of the line's column turned into t by the logistic
+    // inverse of the Gaussian's (1.702 x).
+    float x = tau / (2.0 + 1.44269504 * tau);
+    float share = clamp(0.5 * (1.0 + entry) + x / max(line, 1e-6), 1e-4, 1.0 - 1e-4);
+    float ts = sigma * log(share / (1.0 - share)) / 1.702;
+    float3 p = (d * (tc + ts) - in.centre) / sigma;
+    // The Sun's column from there: the line's through the point,
+    // tau0 e^(-across^2/2), its share past the point (the Gaussian's
+    // distribution, logistic: 1/(1 + e^(1.702 along)), within 0.01).
+    float3 toSun = frame.sunDirection.xyz;
+    float along = dot(p, toSun), across2 = max(dot(p, p) - along * along, 0.0);
+    float sunDepth = tau0 * exp(-0.5 * across2) / (1.0 + exp(1.702 * along));
+    float u = clamp(sunDepth / max(tau0, 1e-6), 0.0, 1.0);
+    float n0 = noise.sample(noiseSampler, in.noise.xyz + p * 0.15 + pf.noise.xyz).r;
+    float3 diffuse = in.diffuse0 * ((1.0 - u) * (1.0 - 2.0 * u)) + in.diffuse1 * (4.0 * u * (1.0 - u))
+        + in.diffuse2 * (u * (2.0 * u - 1.0));
+    float covered = 1.0 - exp(-tau * max(1.0 + in.noise.w * 1.3 * (n0 - 0.5), 0.0));
+    float3 source = in.direct * exp(-sunDepth) + max(diffuse, float3(0.0)) + in.steady;
+    return orbit_oitOutput(float4(source * (covered * frame.exposure.x), covered), in.medium.w, clip, e);
 }
 
 // -------------------------------------------------------------- chunks ---
@@ -1148,6 +1383,6 @@ kernel void particle_sizes(device uint *out [[buffer(0)]], uint id [[thread_posi
 """#
 
 extension ShaderModule {
-    public static let particle = ShaderModule(name: "Particle", headers: [.effectSlots, .sphericalHarmonics],
+    public static let particle = ShaderModule(name: "Particle", headers: [.effectSlots, .sphericalHarmonics, .gaussianMedium],
                                               source: particleShaderSource)
 }
