@@ -130,7 +130,8 @@ enum Plumes {
             deckAxis: f4(m.impingement?.openingAxis ?? .zero, m.impingement?.openingHalf ?? 0),
             deckHeat: f4(PlumeImpingement.recovered(static: m.coreTemperature, total: m.totalTemperature),
                          m.impingement.map { 0.5 * m.radius(atX: $0.distance(m) ?? 0) } ?? 0,
-                         PlumeImpingement.wallGrowth, m.handoverAlong))
+                         PlumeImpingement.wallGrowth, m.handoverAlong),
+            soot: f4(1 - m.sootSurviving, 0, 0, 0))
     }
 
     /// Four of a bend's offsets from `first` (zero without a bend).
@@ -441,7 +442,9 @@ struct PlumeMemberGPU {
     var deckNormal: SIMD4<Float>  // xyz: the deck's normal, w: the wall jet's reach (0: none)
     var deckAxis: SIMD4<Float>    // xyz: the opening's axis, w: its half side
     var deckHeat: SIMD4<Float>    // x: the recovered core temperature (K), y: the wall jet's thickness at the
-                                  // impact (m), z: its growth with ρ
+                                  // impact (m), z: its growth with ρ, w: the trail's σ along at the hand-over
+    var soot: SIMD4<Float>        // x: the share of the exit's soot the afterburning burns (1 −
+                                  // KeroseneSoot.survivingShare; 0 none), yzw: unused
 }
 
 /// A plume impostor's vertex (PlumeShaders).

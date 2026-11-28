@@ -128,32 +128,59 @@ final class ExhaustTrailTests: XCTestCase {
         }
     }
 
-    /// Decision 4's reference: the soot P2's photo fit implies. Its soot
-    /// depth across the F-1's exit (8 per soot index) at 7.5 m²/g on the
-    /// exit's density (P1's, at sea level) is 0.39 % of the exhaust, 0.096 %
-    /// past the afterburning (25 % left): the study's "P2's implied 0.07 %"
-    /// was its estimate of this. Its far field keeps the cross-section while
-    /// the jet slows, so at the hand-over the soot is a smaller share of λ.
-    func testP2sImpliedSoot() throws {
+    /// Decision 4's soot (`KeroseneSoot`) in P2's members. P2's photo fit,
+    /// its soot depth across the F-1's exit (8 per soot index) at 7.5 m²/g
+    /// on the exit's density (P1's, at sea level), implies 0.385 % of the
+    /// exhaust at the exit (`PlumeLook.Optics.fitSootExit`; 0.096 % past
+    /// the afterburning with its 25 % left: the study's "P2's implied
+    /// 0.07 %" was its estimate of this). A member's depth is the fit's
+    /// times `sootExit` over that, so at 7.5 m²/g it implies `sootExit`
+    /// itself: 2.2 % by default, 5.7 times the fit. Past the afterburning
+    /// it keeps `KeroseneSoot.survivingShare` at its air's pressure: 0.66 %
+    /// at sea level (0.015 % of the exhaust), 24 % at 30 km.
+    func testP2sSootIsKeroseneSoots() throws {
         let f1 = ApolloExhaust.f1
-        let state = PlumeModel.state(f1.spec, flowFraction: 1, ambient: USStandardAtmosphere1976().state(altitude: 0),
-                                     streamAlong: 0, streamAcross: 0)
+        let us76 = USStandardAtmosphere1976()
+        func member(_ altitude: Double, sootExit: Double = KeroseneSoot.exit) -> (PlumeMember, PlumeState) {
+            let air = us76.state(altitude: altitude)
+            let state = PlumeModel.state(f1.spec, flowFraction: 1, ambient: air, streamAlong: 0, streamAcross: 0)
+            return (PlumeLook.member(f1.spec, state: state, exit: .zero, axis: -.unitZ, exitRadius: f1.spec.exitRadius,
+                                     ambient: air, sootExit: sootExit), state)
+        }
+        let (sea, state) = member(0)
         let sigma = PlumeLook.Optics.sootDepth * f1.spec.sootIndex / (2 * f1.spec.exitRadius)
-        let exit = sigma / (7_500 * state.exitDensity), past = exit * PlumeLook.Optics.burntSoot
-        print(String(format: "ExhaustTrailTests: P2's soot at the exit %.3f %%, past the afterburning %.3f %% (7.5 m²/g, exit density %.4f kg/m³)",
-                     100 * exit, 100 * past, state.exitDensity))
-        XCTAssertEqual(past, 0.00096, accuracy: 0.00003)
+        let fit = sigma / (7_500 * state.exitDensity)
+        XCTAssertEqual(PlumeLook.Optics.fitSootExit, fit, accuracy: 1e-12)
+        XCTAssertEqual(fit, 0.00385, accuracy: 0.00004)
+        XCTAssertEqual(fit * PlumeLook.Optics.burntSoot, 0.00096, accuracy: 0.00003, "the fit past its afterburning")
+        // The member's exit soot at 7.5 m²/g is the setting's.
+        XCTAssertEqual(sea.gasExtinction / (7_500 * state.exitDensity), KeroseneSoot.exit, accuracy: 1e-9)
+        for exit in [0.00385, 0.000575] {
+            XCTAssertEqual(member(0, sootExit: exit).0.gasExtinction / (7_500 * state.exitDensity), exit, accuracy: 1e-12)
+        }
+        // What the afterburning leaves, at the member's own air.
+        for h in [0.0, 10_000, 30_000] {
+            let m = member(h).0
+            XCTAssertEqual(m.sootSurviving, KeroseneSoot.survivingShare(pressure: us76.state(altitude: h).pressure),
+                           accuracy: 1e-12, "\(Int(h)) m")
+        }
+        XCTAssertEqual(sea.sootSurviving, 0.0066, accuracy: 0.0002)
+        XCTAssertEqual(member(30_000).0.sootSurviving, 0.24, accuracy: 0.01)
+        print(String(format: "ExhaustTrailTests: P2's fit implies %.3f %% at the exit; the member's %.3f %% at the exit, %.4f %% past the afterburning at sea level (%.2f %% left), %.2f %% left at 30 km",
+                     100 * fit, 100 * KeroseneSoot.exit, 100 * KeroseneSoot.exit * sea.sootSurviving,
+                     100 * sea.sootSurviving, 100 * member(30_000).0.sootSurviving))
     }
 
-    /// Decision 4's knob: `PlumeSettings.sootScale` scales P2's kerosene
+    /// Decision 4's setting: `PlumeSettings.sootExit` scales P2's kerosene
     /// soot, so the hand-over's soot, and reaches the trail through the
     /// frame's plume settings (`LaunchEffects.vehicle`); it is coded and
-    /// decoded with the settings.
-    func testSootScaleReachesTheTrail() throws {
+    /// decoded with the settings, and the retired `sootScale`'s key is
+    /// ignored.
+    func testSootExitReachesTheTrail() throws {
         let c = try XCTUnwrap(Self.flight.first { $0.t == 60 })
         let own = c.scene.emitters.filter { $0.name.hasPrefix("S-IC engine") }
         var settings = PlumeSettings()
-        settings.sootScale = 5
+        settings.sootExit = 5 * KeroseneSoot.exit
         let base = try XCTUnwrap(PlumeAirflow.trailHandover(own)?.column)
         let sooty = try XCTUnwrap(PlumeAirflow.trailHandover(own, settings: settings)?.column)
         XCTAssertEqual(sooty.sootCrossSection, 5 * base.sootCrossSection, accuracy: 1e-9 * sooty.sootCrossSection)
@@ -161,9 +188,11 @@ final class ExhaustTrailTests: XCTestCase {
         let site = try XCTUnwrap(c.scene.sites.first { $0.name == LC39A.placement().name })
         let vehicle = try XCTUnwrap(LaunchEffects.vehicle(in: c.scene, site: site, plumes: settings))
         XCTAssertEqual(vehicle.trailHead?.column, sooty)
-        let decoded = try JSONDecoder().decode(PlumeSettings.self, from: try JSONEncoder().encode(settings))
-        XCTAssertEqual(decoded.sootScale, 5)
-        XCTAssertEqual(try JSONDecoder().decode(PlumeSettings.self, from: Data("{}".utf8)).sootScale, 1)
+        let encoded = try JSONEncoder().encode(settings)
+        XCTAssertEqual(try JSONDecoder().decode(PlumeSettings.self, from: encoded).sootExit, 5 * KeroseneSoot.exit)
+        XCTAssertFalse(String(decoding: encoded, as: UTF8.self).contains("sootScale"))
+        let old = try JSONDecoder().decode(PlumeSettings.self, from: Data(#"{"sootScale": 5}"#.utf8))
+        XCTAssertEqual(old.sootExit, KeroseneSoot.exit, "the retired key ignored")
     }
 
     /// P2's hand-over fade is the complement of the trail's nodes fading

@@ -152,14 +152,14 @@ medium, L low (visual, calibrated or assumed).
 
 | Item | Value | Source, grade |
 |---|---|---|
-| Kerosene soot, optical depth across the exit at rated flow | 8 × soot index | L: the opaque yellow flame of S68-56050, S69-39961 |
+| Kerosene soot, optical depth across the exit at rated flow | 8 × soot index × `sootExit`/0.385 %: the photo fit (8 per index, 0.385 % of the exhaust at 7.5 m²/g on the F-1's exit density, `Optics.fitSootExit`) scaled to decision 4's soot at the exit, 2.2 % (`KeroseneSoot.exit`, `PlumeSettings.sootExit`): 45.7 per index | the fit L (the opaque yellow flame of S68-56050, S69-39961); the exit's 2.2 % M (Barker, Marais and McDowell 2024's mean of CSVEM, Ross and Sheaffer, Maloney et al.; `KeroseneSoot`) |
 | Soot albedo | 0.25 | L, soot aggregates |
 | Afterburning flame | 2,300 K, from P1's flame front (0.75 De) to P1's flame length, beyond it Ta + (Tf − Ta) L_f/x (the mixture fraction's 1/x); fading 28-40 km | P1 (D5-15796-1 §4.1.1) |
 | Flame length | P1's: Delichatsios's jet flame into still air, L_f = L* Dj √(ρj/ρa)/f_s on the fully expanded jet, L* about 23 (momentum-dominated: Fr 96 at the pad, 28 at 40 km), f_s the stoichiometric mixture fraction of CEA's exhaust (its CO and H2, diluted by its CO2, H2O and N2: 0.426 for the F-1): 51.5 m at the pad, 105 m at 13 km, 381 m at 30 km | M (Delichatsios 1993, as Turns and arXiv:2008.12209 Table 6 quote it; docs/exhaust-datasheet.md §3) |
 | Flame brush spread | half the compressible mixing layer's growth (`PlumeTurbulence.shearGrowth`: Brown and Roshko's 0.181 in Brown's form, Dimotakis's Langley fit) from the front, times the afterburning: 0.038 at the pad, 0.022 at max-Q | M (it was 0.035, L, fitted to the five flames merging within 15-20 m; 0.038 keeps that) |
 | Far-field spread | 0.094 dR/dx beyond the core (or 3 boundary lengths), the half-value radius's | H: a round jet's half-velocity radius, Hussein, Capp and George 1994 (Panchapakesan and Lumley 0.096); it was 0.06 (L) |
 | The film (turbine exhaust) | optical depth 1.5 through 0.15 R, 887 K, to the flame front | P1's film (R-3896-1, M); band L |
-| Soot burnt by the flame | to 25 % by the flame's tip, from 2/3 of its length, as much as the flame burns | the tip: Delichatsios's length is the visible flame's; 25 % L: the white-grey column below the flame (S68-56050) |
+| Soot burnt by the flame | to `KeroseneSoot.survivingShare` at the member's air (0.66 % at sea level, 24 % at 30 km, all of it from about 42 km) by the flame's tip, from 2/3 of its length, as much as the flame burns (`PlumeMember.sootSurviving`, the shader's `soot.x` its complement) | the tip: Delichatsios's length is the visible flame's; the share M: CSVEM's fit (Barker et al. 2024, Eq. 2), carried below 15 km without its floor (L). It was 25 % (L, `Optics.burntSoot`, the white-grey column below the flame, S68-56050) |
 | Kerosene condensate | depth 3 across the exit, albedo 0.8; from 3 De in the free expansion, beyond the flame's tip (the core as the afterburning fades) in dense air | L: the white cloud at staging (S69-39957), the white column at liftoff; the onset P1's |
 | Base recirculation at high n | depth 1.5 over an exit diameter, 1,750-2,000 K, from n ≈ 3 | L: the base glow at altitude |
 | Hydrogen and hypergolic gas | water's visible absorption, 9×10⁻⁶ per atm·m (luminance-weighted) times its partial pressure: dark past the exit | L-M: HITRAN 2020's line sum with the hot bands (next section) |
@@ -684,16 +684,17 @@ it, they do not set it.
 
 ## Constants still L, and why
 
-- **Soot** (depth 8 per soot index, albedo 0.25), **the film's band**
-  (depth 1.5 through 0.15 R): P1 gives the film's share of the flow and
-  its temperature, not the soot yield or the band's optical depth; no
-  source in hand measures the F-1's soot.
+- **Soot's depth for its mass** (the fit's 8 per soot index standing for
+  0.385 % at the exit; the share at the exit is decision 4's 2.2 %, M) and
+  its albedo 0.25, **the film's band** (depth 1.5 through 0.15 R): P1
+  gives the film's share of the flow and its temperature, not the band's
+  optical depth; no source in hand measures the F-1's soot's optics.
 - **The airflow's choices:** at rest in the air at 2 % of the exit speed,
   the hand-over at most at 85 % of the built length (and 2.5σ of the
   trail's nodes short of its end), its window 15 %, the
   steepest turn drawn 70°; α2 fitted to Pratte and Baines.
-- **The soot left burnt** (25 %), **the kerosene condensate** (depth 3,
-  albedo 0.8): no measured column densities.
+- **The kerosene condensate** (depth 3, albedo 0.8): no measured column
+  densities. (The soot the flame leaves is CSVEM's fit since decision 4.)
 - **The ice's radius** (0.1 µm, from SP-201's photometry; the owner's
   choice above), **its ramp** (frozen by a fourth of the saturation
   density), **water's visible absorption** (a line sum, no measured

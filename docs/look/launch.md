@@ -268,8 +268,11 @@ media above) in R6's volumes layer. PR1's puffs are retired.
 - **What P2's column does not hold:** it keeps its cross-section from the
   exit to the hand-over (σ ∝ (r_e/r)²), while the exhaust slows from the
   jet's 2.6 km/s to the air, so λ grows by u_j/V_air: about 10 at T+60 s.
-  Its soot then implies 0.008 % of the exhaust at T+60 s (at 7.5 m²/g),
-  where at its exit it is 0.39 %, 0.096 % past the afterburning. The
+  Its soot then implies 0.002 % of the exhaust at T+60 s and 0.39 % at
+  T+120 s (at 7.5 m²/g), where at its exit it is decision 4's 2.2 %
+  (`PlumeSettings.sootExit`), `KeroseneSoot.survivingShare` of it past the
+  afterburning (0.015 % of the exhaust at sea level, 24 % of it left at
+  30 km). The
   trail keeps continuity with P2's column; extinction from mass (λ for P2
   and the trail together) is a follow-up.
 

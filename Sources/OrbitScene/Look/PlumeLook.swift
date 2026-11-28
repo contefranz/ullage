@@ -138,10 +138,14 @@ public struct PlumeMember: Equatable {
     public var gasExtinction = 0.0
     public var gasAlbedo = 0.0
     /// Where the afterburning flame begins to burn the soot out (m; 0
-    /// never): the gas thins to `Optics.burntSoot` of itself over half that
+    /// never): the gas thins to `sootSurviving` of itself over half that
     /// again (by the flame's tip), as much as the flame burns, leaving the
     /// condensate's white trail.
     public var sootBurnout = 0.0
+    /// The share of the exit's soot the afterburning leaves
+    /// (`KeroseneSoot.survivingShare` at the ambient pressure: 0.66 % at
+    /// sea level, all of it from about 42 km); 1 burns none.
+    public var sootSurviving = 1.0
     /// The core's temperature at the exit (K) and the exponent of its
     /// cooling on the free expansion's dilution (γ - 1 in vacuum, 0 bounded).
     public var coreTemperature = 0.0
@@ -433,7 +437,7 @@ public struct PlumeMember: Equatable {
             }
             var burnt = 1.0
             if sootBurnout > 0 {
-                burnt -= (1 - PlumeLook.Optics.burntSoot) * afterburning
+                burnt -= (1 - sootSurviving) * afterburning
                     * Self.smoothstep(sootBurnout, 1.5 * sootBurnout, x)
             }
             // The mixed heat's excess over the air follows the exhaust's
@@ -576,8 +580,19 @@ public enum PlumeLook {
     public enum Optics {
         /// Soot's optical depth straight across an F-1's exit at the rated
         /// flow, per unit of the spec's soot index: thick, as the photos'
-        /// opaque yellow flame.
+        /// opaque yellow flame (a photo fit). It stands for `fitSootExit`
+        /// of soot at the exit; a member's depth is it times
+        /// `PlumeSettings.sootExit` over that (decision 4).
         public static let sootDepth = 8.0
+        /// The soot at the exit `sootDepth` implies, kg per kg of exhaust:
+        /// across the F-1's exit at 7.5 m²/g on its exit density (P1's, at
+        /// sea level and the rated flow), 0.385 %.
+        public static let fitSootExit: Double = {
+            let f1 = ApolloExhaust.f1
+            let state = PlumeModel.state(f1.spec, flowFraction: 1, ambient: USStandardAtmosphere1976().state(altitude: 0),
+                                         streamAlong: 0, streamAcross: 0)
+            return sootDepth * f1.spec.sootIndex / (2 * f1.spec.exitRadius) / (7_500 * state.exitDensity)
+        }()
         /// Soot's single-scattering albedo, and the clear gases' (none).
         public static let sootAlbedo = 0.25
         /// The film's optical depth through its thickness (0.15 of the
@@ -595,7 +610,10 @@ public enum PlumeLook {
         /// staging (S69-39957) and the white column below the flame at
         /// liftoff (S68-56050).
         public static let keroseneCondensate = 3.0, keroseneCondensateAlbedo = 0.8
-        /// What is left of the soot once the afterburning flame has burnt it.
+        /// What was left of the soot once the afterburning flame had burnt
+        /// it, before decision 4 (P2's look; LR4's launch cloud still reads
+        /// it): P2's members now keep `KeroseneSoot.survivingShare` at their
+        /// air's pressure (`PlumeMember.sootSurviving`).
         public static let burntSoot = 0.25
         /// Alumina's albedo while incandescent (above about 2,000 K).
         public static let hotAluminaAlbedo = 0.5
@@ -671,7 +689,7 @@ public enum PlumeLook {
                                          streamAlong: along, streamAcross: across)
             guard state.regime != .off else { return nil }
             m = member(engine.spec, state: state, exit: e.exit, axis: e.axis, exitRadius: e.exitRadius,
-                       ambient: e.ambient, streamAlong: along, sootScale: settings.sootScale)
+                       ambient: e.ambient, streamAlong: along, sootExit: settings.sootExit)
         } else {
             m = legacy(exit: e.exit, axis: e.axis, radius: e.exitRadius, family: PlumeFamily(e.style),
                        fraction: e.thrustFraction, pressureRatio: e.pressureRatio, jet: e.isJet)
@@ -713,7 +731,7 @@ public enum PlumeLook {
         return exits.enumerated().map { i, exit in
             var m = settings.model == .physical
                 ? member(engine.spec, state: state, exit: exit, axis: axis, exitRadius: engine.spec.exitRadius,
-                         ambient: air, streamAlong: along, sootScale: settings.sootScale)
+                         ambient: air, streamAlong: along, sootExit: settings.sootExit)
                 : legacy(exit: exit, axis: axis, radius: engine.spec.exitRadius,
                          family: PlumeFamily(engine.spec.family), fraction: t.flowFraction,
                          pressureRatio: air.pressure / 101_325, jet: false)
@@ -727,10 +745,12 @@ public enum PlumeLook {
 
     /// The member of an engine of `spec` in `state`, its exit (drawn) at
     /// `exit` of `exitRadius`, exhausting along `axis`, in `ambient`; a
-    /// kerosene engine's soot `sootScale` times P2's (`PlumeSettings.sootScale`).
+    /// kerosene engine's soot `sootExit` of its exhaust at the exit
+    /// (`PlumeSettings.sootExit`; `Optics.sootDepth` at `Optics.fitSootExit`),
+    /// `KeroseneSoot.survivingShare` of it left by the afterburning.
     public static func member(_ spec: ExhaustSpec, state s: PlumeState, exit: Vec3, axis: Vec3, exitRadius re: Double,
                               ambient: AtmosphereState, streamAlong along: Double = 0,
-                              sootScale: Double = 1) -> PlumeMember {
+                              sootExit: Double = KeroseneSoot.exit) -> PlumeMember {
         let family = PlumeFamily(spec.family)
         var m = PlumeMember(exit: exit, axis: axis, exitRadius: re, family: family)
         let de = 2 * re, f = min(max(s.flowFraction, 0), 1.25)
@@ -801,7 +821,7 @@ public enum PlumeLook {
         m.gasAlbedo = family == .kerosene ? Optics.sootAlbedo : (family == .solid ? 0.5 : 0)
         let gasDepth: Double
         switch family {
-        case .kerosene: gasDepth = Optics.sootDepth * spec.sootIndex * max(sootScale, 0)
+        case .kerosene: gasDepth = Optics.sootDepth * spec.sootIndex * max(sootExit, 0) / Optics.fitSootExit
         case .solid: gasDepth = Optics.solidGasDepth
         case .hydrogen, .hypergolic, .coldGas: gasDepth = 0
         }
@@ -872,6 +892,7 @@ public enum PlumeLook {
         // ends there (Delichatsios's length is the visible flame's).
         if family == .kerosene && m.afterburning > 0 {
             m.sootBurnout = m.flameLength / 1.5
+            m.sootSurviving = KeroseneSoot.survivingShare(pressure: ambient.pressure)
         }
         m.particleOffset = re / tan(max(m.particleAngle * 0.5, 0.05))
         m.phaseG = Optics.phaseG(family)

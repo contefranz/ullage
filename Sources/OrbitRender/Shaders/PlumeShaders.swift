@@ -69,6 +69,7 @@ struct PlumeMember {
     float4 deckAxis;    // xyz the opening's axis, w its half side
     float4 deckHeat;    // x the recovered core temperature (K), y the wall jet's thickness at the impact, z its growth,
                         // w the trail nodes' sigma along the path at the hand-over (m)
+    float4 soot;        // x the share of the exit's soot the afterburning burns (KeroseneSoot), yzw unused
 };
 
 // P2's hand-over fade at x: the complement of the trail's nodes fading in
@@ -752,7 +753,7 @@ inline void plume_member_t(thread PlumeSample &s, const device PlumeMember &m, i
                 burning = m.flame.w * fx * fr * hold;
             }
             float burnt = 1.0;
-            if (m.sheath.w > 0.0) { burnt -= 0.75 * m.flame.w * plume_smoothstep(m.sheath.w, 1.5 * m.sheath.w, x); }
+            if (m.sheath.w > 0.0) { burnt -= m.soot.x * m.flame.w * plume_smoothstep(m.sheath.w, 1.5 * m.sheath.w, x); }
             // The mixed heat's excess over the air follows the exhaust's
             // share in the jet's own gas (JetFluctuations.heatLight): drawn
             // D δ (the light's log-contrast held to 1 a unit of the noise in
