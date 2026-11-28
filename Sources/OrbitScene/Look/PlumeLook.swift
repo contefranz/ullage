@@ -152,12 +152,14 @@ public struct PlumeMember: Equatable {
     public var gasAlbedo = 0.0
     /// Where the afterburning flame begins to burn the soot out (m; 0
     /// never): the gas thins to `sootSurviving` of itself over half that
-    /// again (by the flame's tip), as much as the flame burns, leaving the
-    /// condensate's white trail.
+    /// again (by the flame's tip), geometrically (`sootSurviving` to the
+    /// ramp's power), leaving the condensate's white trail.
     public var sootBurnout = 0.0
     /// The share of the exit's soot the afterburning leaves
     /// (`KeroseneSoot.survivingShare` at the ambient pressure: 0.66 % at
-    /// sea level, all of it from about 42 km); 1 burns none.
+    /// sea level, all of it from about 42 km); 1 burns none. It is the
+    /// whole of the afterburning's effect with height (CSVEM's fit carries
+    /// it), not taken again times P1's `afterburning`.
     public var sootSurviving = 1.0
     /// The core's temperature at the exit (K) and the exponent of its
     /// cooling on the free expansion's dilution (γ - 1 in vacuum, 0 bounded).
@@ -342,6 +344,13 @@ public struct PlumeMember: Equatable {
         }
     }
 
+    /// The share of a member's soot left at `x` (m from its exit): all of
+    /// it before `burnout`, `surviving` from 1.5 `burnout`, geometrically
+    /// between (none burnt with no burnout). The shader's `burnt`.
+    public static func sootBurnt(atX x: Double, burnout: Double, surviving: Double) -> Double {
+        burnout > 0 ? pow(max(surviving, 1e-9), smoothstep(burnout, 1.5 * burnout, x)) : 1
+    }
+
     public static func smoothstep(_ a: Double, _ b: Double, _ x: Double) -> Double {
         let t = min(max((x - a) / (b - a), 0), 1)
         return t * t * (3 - 2 * t)
@@ -453,11 +462,10 @@ public struct PlumeMember: Equatable {
                 t += (max(t, tFlame) - t) * afterburning * fx * fr
                 burning = afterburning * fx * fr * hold
             }
-            var burnt = 1.0
-            if sootBurnout > 0 {
-                burnt -= (1 - sootSurviving) * afterburning
-                    * Self.smoothstep(sootBurnout, 1.5 * sootBurnout, x)
-            }
+            // The soot burnt to what survives, geometrically over the ramp
+            // (its depth falling by the same factor each step, so the flame
+            // thins through it rather than at its last few percent).
+            let burnt = Self.sootBurnt(atX: x, burnout: sootBurnout, surviving: sootSurviving)
             // The mixed heat's excess over the air follows the exhaust's
             // share in the jet's own gas, pc jet (1 − v) of the profile, its
             // light's mean kept over the jet's factor
@@ -603,13 +611,18 @@ public enum PlumeLook {
         /// `PlumeSettings.sootExit` over that (decision 4).
         public static let sootDepth = 8.0
         /// The soot at the exit `sootDepth` implies, kg per kg of exhaust:
-        /// across the F-1's exit at 7.5 m²/g on its exit density (P1's, at
-        /// sea level and the rated flow), 0.385 %.
+        /// across the F-1's exit at soot's mass extinction, the launch
+        /// cloud's (`LaunchCloudOptics.sootExtinction`: Bond and Bergstrom's
+        /// 7.5 m²/g of absorption at `sootAlbedo`, 10 m²/g), on its exit
+        /// density (P1's, at sea level and the rated flow): 0.289 %. One
+        /// constant, so that P2, the trail and the launch cloud give the
+        /// same soot the same extinction.
         public static let fitSootExit: Double = {
             let f1 = ApolloExhaust.f1
             let state = PlumeModel.state(f1.spec, flowFraction: 1, ambient: USStandardAtmosphere1976().state(altitude: 0),
                                          streamAlong: 0, streamAcross: 0)
-            return sootDepth * f1.spec.sootIndex / (2 * f1.spec.exitRadius) / (7_500 * state.exitDensity)
+            return sootDepth * f1.spec.sootIndex / (2 * f1.spec.exitRadius)
+                / (LaunchCloudOptics.sootExtinction * state.exitDensity)
         }()
         /// Soot's single-scattering albedo, and the clear gases' (none).
         public static let sootAlbedo = 0.25

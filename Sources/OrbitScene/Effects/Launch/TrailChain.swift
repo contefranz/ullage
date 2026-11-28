@@ -202,7 +202,7 @@ public final class TrailChain {
                 laid: t, position: p, tangent: tangent, up: frame.up, wind: wind, spacing: Self.spacing, column: column,
                 coflow: TrailColumn.Coflow(halfWidth: jet.halfWidth, excess: jet.excess, stream: jet.airspeed),
                 heat: heat, air: air, window: 2 * hd.window, acceleration: max(rate, 0), share: share,
-                windowColumns: hd.windowColumns))
+                windowColumns: hd.windowColumns, windowBurn: hd.windowBurn))
         }
         ahead = s - lengths[m]
         dropFirst(nodes.count - Self.maximumNodes)

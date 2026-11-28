@@ -474,7 +474,8 @@ final class TrailChainTests: XCTestCase {
         let copies = nodes.map { n in
             TrailColumn.Node(laid: n.laid, position: n.position, tangent: n.tangent, up: n.up, wind: n.wind, spacing: n.spacing,
                              column: n.column, coflow: n.coflow, heat: n.heat, air: n.air, window: n.window,
-                             acceleration: n.acceleration, share: n.share, windowColumns: n.windowColumns)
+                             acceleration: n.acceleration, share: n.share, windowColumns: n.windowColumns,
+                             windowBurn: n.windowBurn)
         }
         let perNode = (ProcessInfo.processInfo.systemUptime - built) / Double(max(nodes.count, 1))
         XCTAssertEqual(copies, nodes)

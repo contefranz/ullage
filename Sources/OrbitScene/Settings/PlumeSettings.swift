@@ -42,7 +42,7 @@ public struct PlumeSettings: Codable, Equatable {
     /// kg (`KeroseneSoot.exit` by default, 22 g/kg), which P2's plume, P4's
     /// trail and LR4's launch cloud all read through
     /// `KeroseneSoot.surviving(pressure:exit:)`. P2's soot depth at the
-    /// exit is its photo fit's times this over the 0.385 % the fit implies
+    /// exit is its photo fit's times this over the 0.289 % the fit implies
     /// (`PlumeLook.Optics.fitSootExit`), and the trail takes the far field
     /// over from P2. Look round 2's `sootScale` (P2's fit times a factor)
     /// is retired: decoding ignores its key.

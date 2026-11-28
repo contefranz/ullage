@@ -193,6 +193,10 @@ public enum PlumeAirflow {
         /// cross the window, its cross-section and width, so the two fields
         /// match across the joint.
         public var windowColumns: (start: Column, end: Column)?
+        /// The soot's burn across the window (P2's far field's): where the
+        /// soot's burn ramp lies in it (high up, where the flame is long),
+        /// the nodes take its soot as P2 burns it there.
+        public var windowBurn: SootBurn?
 
         public init(x: Double, point: Vec3, window: Double, start: Vec3? = nil, column: Column? = nil,
                     jet: (halfWidth: Double, excess: Double, airspeed: Double)? = nil, origin: Vec3? = nil,
@@ -216,6 +220,39 @@ public enum PlumeAirflow {
                 && a.jet?.halfWidth == b.jet?.halfWidth && a.jet?.excess == b.jet?.excess
                 && a.jet?.airspeed == b.jet?.airspeed && a.origin == b.origin && a.axis == b.axis
                 && a.windowColumns?.start == b.windowColumns?.start && a.windowColumns?.end == b.windowColumns?.end
+                && a.windowBurn == b.windowBurn
+        }
+    }
+
+    /// How a far field's soot burns across a hand-over's window: its burn
+    /// ramp (`PlumeMember.sootBurnout`, `sootSurviving`) and the window's
+    /// start and end on its axis (m from its exit). A node at share f of
+    /// the window takes the soot of P2's column there, the window's two
+    /// columns' unburnt soot between them times the burn at f
+    /// (`PlumeMember.sootBurnt`): exact where the burn is all the change.
+    public struct SootBurn: Equatable {
+        public var burnout: Double
+        public var surviving: Double
+        public var start: Double
+        public var end: Double
+
+        public init(burnout: Double, surviving: Double, start: Double, end: Double) {
+            self.burnout = burnout
+            self.surviving = surviving
+            self.start = start
+            self.end = end
+        }
+
+        /// The share of the soot left at share `f` of the window.
+        public func burnt(share f: Double) -> Double {
+            PlumeMember.sootBurnt(atX: start + (end - start) * f, burnout: burnout, surviving: surviving)
+        }
+
+        /// The window's soot cross-section at share `f`: the two ends'
+        /// (`start`, `end`, as P2 burns them) unburnt between, burnt at `f`.
+        public func soot(share f: Double, start a: Double, end b: Double) -> Double {
+            let u0 = a / burnt(share: 0), u1 = b / burnt(share: 1)
+            return (u0 + (u1 - u0) * f) * burnt(share: f)
         }
     }
 
@@ -390,6 +427,8 @@ public enum PlumeAirflow {
         h.column = column(field, atX: h.x - offset, lineDensity: lambda)
         h.windowColumns = (column(field, atX: max(h.x - h.window, 0) - offset, lineDensity: lambda),
                            column(field, atX: h.x + h.window - offset, lineDensity: lambda))
+        h.windowBurn = SootBurn(burnout: field.sootBurnout, surviving: field.sootSurviving,
+                                start: max(h.x - h.window, 0) - offset, end: h.x + h.window - offset)
         return h
     }
 

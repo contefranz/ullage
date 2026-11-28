@@ -131,7 +131,7 @@ enum Plumes {
             deckHeat: f4(PlumeImpingement.recovered(static: m.coreTemperature, total: m.totalTemperature),
                          m.impingement.map { 0.5 * m.radius(atX: $0.distance(m) ?? 0) } ?? 0,
                          PlumeImpingement.wallGrowth, m.handoverAlong),
-            soot: f4(1 - m.sootSurviving, m.handoverShare, m.handedLength, m.handedFadeStart))
+            soot: f4(m.sootSurviving, m.handoverShare, m.handedLength, m.handedFadeStart))
     }
 
     /// Four of a bend's offsets from `first` (zero without a bend).
@@ -443,8 +443,8 @@ struct PlumeMemberGPU {
     var deckAxis: SIMD4<Float>    // xyz: the opening's axis, w: its half side
     var deckHeat: SIMD4<Float>    // x: the recovered core temperature (K), y: the wall jet's thickness at the
                                   // impact (m), z: its growth with ρ, w: the trail's σ along at the hand-over
-    var soot: SIMD4<Float>        // x: the share of the exit's soot the afterburning burns (1 −
-                                  // KeroseneSoot.survivingShare; 0 none), y: the trail's share of the
+    var soot: SIMD4<Float>        // x: the share of the exit's soot the afterburning leaves
+                                  // (KeroseneSoot.survivingShare; 1 burns none), y: the trail's share of the
                                   // exhaust at the hand-over (PlumeMember.handoverShare), z: that share's
                                   // end (handedLength), w: its soft end's start (handedFadeStart)
 }

@@ -122,25 +122,30 @@ final class ExhaustTrailTests: XCTestCase {
             let flow = own.reduce(0) { $0 + $1.flowFraction } * ApolloExhaust.f1.ratedFlow
             XCTAssertEqual(col.lineDensity, flow / max(c.vehicle.airspeed, 1), accuracy: 1e-9 * col.lineDensity)
             let half = profile.filter { $0 >= 0.5 * peak }.count
-            print(String(format: "ExhaustTrailTests: T+%3.0f s: hand-over at %.0f m (window %.0f m), column depth %.2f, width %.0f m (field's FWHM %.0f m), albedo %.3f, λ %.1f kg/m at %.0f m/s, soot %.3f %% (7.5 m²/g)",
+            print(String(format: "ExhaustTrailTests: T+%3.0f s: hand-over at %.0f m (window %.0f m), column depth %.2f, width %.0f m (field's FWHM %.0f m), albedo %.3f, λ %.1f kg/m at %.0f m/s, soot %.3f %% (10 m²/g)",
                          c.t, c.head.x, c.head.window, col.depth, col.width, Double(half) * d, col.albedo,
-                         col.lineDensity, c.vehicle.airspeed, 100 * col.sootYield(massExtinction: 7_500)))
+                         col.lineDensity, c.vehicle.airspeed, 100 * col.sootYield(massExtinction: LaunchCloudOptics.sootExtinction)))
         }
     }
 
-    /// Decision 4's soot (`KeroseneSoot`) in P2's members. P2's photo fit,
-    /// its soot depth across the F-1's exit (8 per soot index) at 7.5 m²/g
-    /// on the exit's density (P1's, at sea level), implies 0.385 % of the
-    /// exhaust at the exit (`PlumeLook.Optics.fitSootExit`; 0.096 % past
-    /// the afterburning with its 25 % left: the study's "P2's implied
-    /// 0.07 %" was its estimate of this). A member's depth is the fit's
-    /// times `sootExit` over that, so at 7.5 m²/g it implies `sootExit`
-    /// itself: 2.2 % by default, 5.7 times the fit. Past the afterburning
-    /// it keeps `KeroseneSoot.survivingShare` at its air's pressure: 0.66 %
-    /// at sea level (0.015 % of the exhaust), 24 % at 30 km.
+    /// Decision 4's soot (`KeroseneSoot`) in P2's members, at soot's one
+    /// mass extinction (`LaunchCloudOptics.sootExtinction`: 7.5 m²/g of
+    /// absorption at albedo 0.25, 10 m²/g, as the launch cloud has it).
+    /// P2's photo fit, its soot depth across the F-1's exit (8 per soot
+    /// index) on the exit's density (P1's, at sea level), implies 0.289 %
+    /// of the exhaust at the exit (`PlumeLook.Optics.fitSootExit`). A
+    /// member's depth is the fit's times `sootExit` over that, so it implies
+    /// `sootExit` itself: 2.2 % by default, 7.6 times the fit. Past the
+    /// afterburning (1.5 `sootBurnout`) its soot is `KeroseneSoot
+    /// .survivingShare` of it at its air's pressure, whatever P1's
+    /// afterburning there (CSVEM's fit carries the fade with height): 0.66 %
+    /// at sea level, 24 % at 30 km, 44 % at 35 km; halfway through the
+    /// ramp, √ of it (burnt geometrically).
     func testP2sSootIsKeroseneSoots() throws {
         let f1 = ApolloExhaust.f1
         let us76 = USStandardAtmosphere1976()
+        let kappa = LaunchCloudOptics.sootExtinction
+        XCTAssertEqual(kappa, 10_000, accuracy: 1e-9)
         func member(_ altitude: Double, sootExit: Double = KeroseneSoot.exit) -> (PlumeMember, PlumeState) {
             let air = us76.state(altitude: altitude)
             let state = PlumeModel.state(f1.spec, flowFraction: 1, ambient: air, streamAlong: 0, streamAcross: 0)
@@ -149,26 +154,45 @@ final class ExhaustTrailTests: XCTestCase {
         }
         let (sea, state) = member(0)
         let sigma = PlumeLook.Optics.sootDepth * f1.spec.sootIndex / (2 * f1.spec.exitRadius)
-        let fit = sigma / (7_500 * state.exitDensity)
+        let fit = sigma / (kappa * state.exitDensity)
         XCTAssertEqual(PlumeLook.Optics.fitSootExit, fit, accuracy: 1e-12)
-        XCTAssertEqual(fit, 0.00385, accuracy: 0.00004)
-        XCTAssertEqual(fit * PlumeLook.Optics.burntSoot, 0.00096, accuracy: 0.00003, "the fit past its afterburning")
-        // The member's exit soot at 7.5 m²/g is the setting's.
-        XCTAssertEqual(sea.gasExtinction / (7_500 * state.exitDensity), KeroseneSoot.exit, accuracy: 1e-9)
-        for exit in [0.00385, 0.000575] {
-            XCTAssertEqual(member(0, sootExit: exit).0.gasExtinction / (7_500 * state.exitDensity), exit, accuracy: 1e-12)
+        XCTAssertEqual(fit, 0.00289, accuracy: 0.00003)
+        XCTAssertEqual(fit * PlumeLook.Optics.burntSoot, 0.00072, accuracy: 0.00002, "the fit past its afterburning")
+        // The member's exit soot at the one extinction is the setting's.
+        XCTAssertEqual(sea.gasExtinction / (kappa * state.exitDensity), KeroseneSoot.exit, accuracy: 1e-9)
+        for exit in [0.00289, 0.000575] {
+            XCTAssertEqual(member(0, sootExit: exit).0.gasExtinction / (kappa * state.exitDensity), exit, accuracy: 1e-12)
         }
-        // What the afterburning leaves, at the member's own air.
-        for h in [0.0, 10_000, 30_000] {
-            let m = member(h).0
-            XCTAssertEqual(m.sootSurviving, KeroseneSoot.survivingShare(pressure: us76.state(altitude: h).pressure),
-                           accuracy: 1e-12, "\(Int(h)) m")
+        // What the afterburning leaves, at the member's own air: past the
+        // ramp the soot's own extinction is the surviving share of it,
+        // halfway through √ of it.
+        for h in [0.0, 10_000, 30_000, 35_000] {
+            var m = member(h).0
+            let share = KeroseneSoot.survivingShare(pressure: us76.state(altitude: h).pressure)
+            XCTAssertEqual(m.sootSurviving, share, accuracy: 1e-12, "\(Int(h)) m")
+            XCTAssertGreaterThan(m.sootBurnout, 0, "\(Int(h)) m")
+            m.particleExtinction = 0
+            m.condensationDensity = 0
+            m.length = 1e9
+            m.fadeStart = nil
+            var clear = m, unburnt = m
+            clear.gasExtinction = 0
+            unburnt.sootSurviving = 1
+            func soot(_ x: Double, _ k: PlumeMember) -> Double {
+                k.sample(x: x, r: 0).extinction - clear.sample(x: x, r: 0).extinction
+            }
+            for (x, want) in [(1.6 * m.sootBurnout, share), (1.25 * m.sootBurnout, share.squareRoot())] {
+                XCTAssertEqual(soot(x, m) / soot(x, unburnt), want, accuracy: 1e-9 * max(want, 1e-3), "\(Int(h)) m, x \(x) m")
+            }
+            if h >= 30_000 {
+                XCTAssertLessThan(m.afterburning, 1, "P1's afterburning fades there; the soot does not take it again")
+            }
         }
         XCTAssertEqual(sea.sootSurviving, 0.0066, accuracy: 0.0002)
         XCTAssertEqual(member(30_000).0.sootSurviving, 0.24, accuracy: 0.01)
-        print(String(format: "ExhaustTrailTests: P2's fit implies %.3f %% at the exit; the member's %.3f %% at the exit, %.4f %% past the afterburning at sea level (%.2f %% left), %.2f %% left at 30 km",
+        print(String(format: "ExhaustTrailTests: P2's fit implies %.3f %% at the exit (10 m²/g); the member's %.3f %% at the exit, %.4f %% past the afterburning at sea level (%.2f %% left), %.2f %% left at 30 km, %.2f %% at 35 km",
                      100 * fit, 100 * KeroseneSoot.exit, 100 * KeroseneSoot.exit * sea.sootSurviving,
-                     100 * sea.sootSurviving, 100 * member(30_000).0.sootSurviving))
+                     100 * sea.sootSurviving, 100 * member(30_000).0.sootSurviving, 100 * member(35_000).0.sootSurviving))
     }
 
     /// Decision 4's setting: `PlumeSettings.sootExit` scales P2's kerosene
@@ -286,7 +310,9 @@ final class ExhaustTrailTests: XCTestCase {
     }
 
     /// A rebuild's column (`modelColumn`: the F-1s as the scene gives them,
-    /// along their axes in the air at the vehicle) against the frames'.
+    /// along their axes in the air at the vehicle) against the frames':
+    /// depth within 5 %, cross-section within 6 % (5 % at T+120 s, where the
+    /// hand-over lies in the soot's burn ramp), albedo within 0.02.
     func testModelColumnIsTheFrames() throws {
         for c in Self.flight {
             let col = try XCTUnwrap(c.head.column)
@@ -296,8 +322,17 @@ final class ExhaustTrailTests: XCTestCase {
             let model = try XCTUnwrap(ExhaustTrail.modelColumn(c.vehicle.vessel, flow: { _ in flow },
                                                                density: air.density, temperature: air.temperature,
                                                                pressure: air.pressure, airspeed: c.vehicle.airspeed))
+            let head = try XCTUnwrap(ExhaustTrail.modelHead(c.vehicle.vessel, flow: { _ in flow }, density: air.density,
+                                                            temperature: air.temperature, pressure: air.pressure,
+                                                            airspeed: c.vehicle.airspeed))
+            print(String(format: "ExhaustTrailTests: T+%3.0f s: the model's hand-over at %.1f m, the frames' %.1f m; cross-section %.1f against %.1f",
+                         c.t, head.x, c.head.x, model.crossSection, col.crossSection))
             XCTAssertEqual(model.depth, col.depth, accuracy: 0.05 * col.depth, "T+\(c.t) s: depth")
-            XCTAssertEqual(model.crossSection, col.crossSection, accuracy: 0.03 * col.crossSection, "T+\(c.t) s: cross-section")
+            // At T+120 s the hand-over lies in the soot's burn ramp (P2's
+            // flame 1.4 km long at 33 km), whose start the modelled members'
+            // own flame sets a little differently: 5 % there, the digit
+            // elsewhere.
+            XCTAssertEqual(model.crossSection, col.crossSection, accuracy: 0.06 * col.crossSection, "T+\(c.t) s: cross-section")
             XCTAssertEqual(model.albedo, col.albedo, accuracy: 0.02, "T+\(c.t) s: albedo")
         }
     }

@@ -90,7 +90,11 @@ public enum TrailStudio {
                                      spacing: TrailChain.spacing, column: column,
                                      coflow: TrailColumn.Coflow(halfWidth: jet.halfWidth, excess: jet.excess, stream: v),
                                      heat: heat, air: air, window: 2 * h.window,
-                                     windowColumns: (columnAt(max(h.x - h.window, 0)), columnAt(h.x + h.window)))
+                                     windowColumns: (columnAt(max(h.x - h.window, 0)), columnAt(h.x + h.window)),
+                                     windowBurn: PlumeAirflow.SootBurn(burnout: merged.sootBurnout,
+                                                                       surviving: merged.sootSurviving,
+                                                                       start: max(h.x - h.window, 0) - offset,
+                                                                       end: h.x + h.window - offset))
         var nodes: [TrailColumn.Node] = []
         var k = 0
         while true {

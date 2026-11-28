@@ -382,6 +382,9 @@ public enum TrailColumn {
         /// growing by the coflow (`ownWidth`, `crossSection`); nil to carry
         /// `column` throughout.
         public var windowColumns: (start: PlumeAirflow.Column, end: PlumeAirflow.Column)?
+        /// The soot's burn across the window (`PlumeAirflow.SootBurn`): its
+        /// soot taken as P2 burns it where it is; nil to take it linearly.
+        public var windowBurn: PlumeAirflow.SootBurn?
         /// The share of the exhaust laid with it that the trail holds, 0...1:
         /// what the fountain does not bring back to the pad
         /// (`PadExhaust.reaching`, LR4's ground cloud holding the rest). Its
@@ -403,7 +406,8 @@ public enum TrailColumn {
         public init(laid: Epoch, position: Vec3, tangent: Vec3, up: Vec3, wind: Vec3, spacing: Double,
                     column: PlumeAirflow.Column, coflow: Coflow, heat: Double, air: Air, window: Double,
                     acceleration: Double = 0, share: Double = 1,
-                    windowColumns: (start: PlumeAirflow.Column, end: PlumeAirflow.Column)? = nil) {
+                    windowColumns: (start: PlumeAirflow.Column, end: PlumeAirflow.Column)? = nil,
+                    windowBurn: PlumeAirflow.SootBurn? = nil) {
             self.laid = laid
             self.position = position
             self.tangent = tangent
@@ -418,6 +422,7 @@ public enum TrailColumn {
             self.acceleration = acceleration
             self.share = min(max(share, 0), 1)
             self.windowColumns = windowColumns
+            self.windowBurn = windowBurn
             let start = coflow.state(age: 0)
             laidHalfWidth = max(start.halfWidth, 1e-9)
             laidExcess = start.excess
@@ -468,6 +473,7 @@ public enum TrailColumn {
                 && a.spacing == b.spacing && a.column == b.column && a.coflow == b.coflow && a.heat == b.heat
                 && a.air == b.air && a.window == b.window && a.acceleration == b.acceleration && a.share == b.share
                 && a.windowColumns?.start == b.windowColumns?.start && a.windowColumns?.end == b.windowColumns?.end
+                && a.windowBurn == b.windowBurn
         }
 
         typealias JetState = (halfWidth: Double, excess: Double, drift: Double)
@@ -506,7 +512,10 @@ public enum TrailColumn {
 
         func crossSection(share f: Double) -> Double {
             guard let c = windowColumns else { return column.crossSection }
-            return c.start.crossSection + (c.end.crossSection - c.start.crossSection) * f
+            guard let b = windowBurn else { return c.start.crossSection + (c.end.crossSection - c.start.crossSection) * f }
+            // The soot as P2 burns it there; the rest between the ends.
+            let rest0 = c.start.crossSection - c.start.sootCrossSection, rest1 = c.end.crossSection - c.end.sootCrossSection
+            return rest0 + (rest1 - rest0) * f + b.soot(share: f, start: c.start.sootCrossSection, end: c.end.sootCrossSection)
         }
 
         /// The Gaussian width of P2's column at the hand-over, m.

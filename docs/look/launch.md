@@ -201,7 +201,9 @@ media above) in R6's volumes layer. PR1's puffs are retired.
   at most (built − 2.5σ)/1.15: some 30 m nearer the vehicle from T+3 to
   75 s. As it crosses the window a node takes P2's column where it is (its
   cross-section and width, between P2's at the window's start and end,
-  `Handover.windowColumns`), then goes on from P2's at the window's end,
+  `Handover.windowColumns`, its soot as P2 burns it there,
+  `Handover.windowBurn`: at T+120 s the soot's burn ramp is the window),
+  then goes on from P2's at the window's end,
   growing by the coflow, so the trail's column matches P2's across the
   joint. Side-on along the axis (`TrailChainTests.testJointsFadesSumToOneSideOn`),
   over eight phases of the node lattice (frames an eighth of its step
@@ -272,10 +274,11 @@ media above) in R6's volumes layer. PR1's puffs are retired.
   extinction per 2 km of height within 8 %; after an engine out the
   rebuild lays the frames' extinction per kilometre within 6 %, and an F-1
   lost before the release leaves the model's column 0.80 of five engines'.
-- **Along AS-506's flight** the column goes from depth 1.9 and 36 m wide
-  (T+3 s) through 1.2 and 56 m (T+60 s) to 0.37 and 219 m (T+120 s); its
-  albedo is 0.58 (P2's soot at 0.25 and its condensate at 0.8) until the
-  afterburning fades.
+- **Along AS-506's flight** the column at the hand-over goes from depth
+  1.56 and 30 m wide (T+3 s) through 1.03 and 51 m (T+60 s) to 1.35 and
+  219 m (T+120 s); its albedo from 0.735 (T+3 s; the soot nearly all burnt
+  low down, the condensate at 0.8) through 0.684 (T+60 s) to 0.305 at
+  T+120 s (33 km, a third of the soot left), with decision 4's soot.
 - **Looks** (`TrailLookTests`): in `p4-trail-chase` the line nowhere
   narrows below 0.963 of its widest before (the puffs narrowed to 0.43 of
   the plume); `p4-trail-tube` (a studio tube) has no beads (0.5 % about its
@@ -285,13 +288,14 @@ media above) in R6's volumes layer. PR1's puffs are retired.
 - **What P2's column does not hold:** it keeps its cross-section from the
   exit to the hand-over (σ ∝ (r_e/r)²), while the exhaust slows from the
   jet's 2.6 km/s to the air, so λ grows by u_j/V_air: about 10 at T+60 s.
-  Its soot then implies 0.002 % of the exhaust at T+60 s and 0.39 % at
-  T+120 s (at 7.5 m²/g), where at its exit it is decision 4's 2.2 %
-  (`PlumeSettings.sootExit`), `KeroseneSoot.survivingShare` of it past the
-  afterburning (0.015 % of the exhaust at sea level, 24 % of it left at
-  30 km). The launch cloud's optics read the same `KeroseneSoot`
-  (decision 12), with Bond and Bergstrom's 7.5 m²/g as absorption, 10 m²/g
-  of extinction at P2's albedo 0.25. The
+  Its soot then implies 0.002 % of the exhaust at T+60 s and 0.26 % at
+  T+120 s (at soot's 10 m²/g of extinction), where at its exit it is
+  decision 4's 2.2 % (`PlumeSettings.sootExit`), `KeroseneSoot
+  .survivingShare` of it past the afterburning (0.015 % of the exhaust at
+  sea level, 24 % of it left at 30 km). P2, the trail and the launch cloud
+  give soot one extinction, `LaunchCloudOptics.sootExtinction`: Bond and
+  Bergstrom's 7.5 m²/g of absorption at P2's albedo 0.25, 10 m²/g (P2's
+  photo fit, 8 per soot index, stands for 0.289 % at the exit on it). The
   trail keeps continuity with P2's column; extinction from mass (λ for P2
   and the trail together) is a follow-up.
 
