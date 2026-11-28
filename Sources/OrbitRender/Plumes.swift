@@ -137,6 +137,25 @@ enum Plumes {
                      Float(b.offsets[first + 3]))
     }
 
+    /// The ambient where R3's probe is not drawn (lighting.probe.w), the
+    /// stub's mean radiance about the plumes (cd/m²): A2's sky in `air` (a
+    /// sky above of irradiance E is E/π, a darker ground below, about E/2π
+    /// over the sphere), else the earthshine of the focus vessel's stand-in
+    /// (the Earth's disc about E/4π). LR5's trail takes the same.
+    @MainActor static func standInAmbient(_ f: FrameContext, air: Bool) -> Photometry.RGB {
+        let scene = f.scene, a = f.atmosphere
+        if air {
+            return Photometry.RGB(Double(a.skyIrradiance.x), Double(a.skyIrradiance.y), Double(a.skyIrradiance.z))
+                .scaled(by: 1 / (2 * Double.pi))
+        }
+        let focus = scene.vessels.first { $0.isFocus } ?? scene.vessels.first
+        let earth = focus.map { v in
+            Photometry.RGB(Double(v.light.earthColor.r), Double(v.light.earthColor.g), Double(v.light.earthColor.b))
+                .scaled(by: v.light.earthStrength * v.light.earthLit * scene.sun.illuminance)
+        } ?? Photometry.RGB(0, 0, 0)
+        return earth.scaled(by: 1 / (4 * Double.pi))
+    }
+
     /// How far a marched cluster is for R6's back-to-front order: its
     /// proxy's middle on the axis, from the camera (m).
     static func drawDistance(_ c: PlumeCluster) -> Double {
@@ -708,6 +727,13 @@ public final class PlumeSystem {
         frame = data
     }
 
+    /// How far the nearest marched cluster is (`Plumes.drawDistance`, m),
+    /// nil with none: what LR5's trail draws about where it has no joint.
+    func nearestMarchedDistance(_ f: FrameContext) -> Double? {
+        plan(f)
+        return frame.clusters.filter { $0.detail == .march }.map { Plumes.drawDistance($0.cluster) }.min()
+    }
+
     /// Whether anything of the plumes draws in the half-resolution march,
     /// and at full resolution (impostors, glows).
     func marches(_ f: FrameContext) -> Bool {
@@ -742,18 +768,7 @@ public final class PlumeSystem {
                              Double(a.sunTransmitted.y * a.sunTransmitted.w),
                              Double(a.sunTransmitted.z * a.sunTransmitted.w))
             : Photometry.sunColor.scaled(by: sun.illuminance)
-        // The ambient where R3's probe is not drawn (lighting.probe.w): A2's
-        // sky in air, the earthshine of the focus vessel's stand-in in vacuum.
-        let focus = scene.vessels.first { $0.isFocus } ?? scene.vessels.first
-        let earth = focus.map { v in
-            Photometry.RGB(Double(v.light.earthColor.r), Double(v.light.earthColor.g), Double(v.light.earthColor.b))
-                .scaled(by: v.light.earthStrength * v.light.earthLit * sun.illuminance)
-        } ?? Photometry.RGB(0, 0, 0)
-        let sky = Photometry.RGB(Double(a.skyIrradiance.x), Double(a.skyIrradiance.y), Double(a.skyIrradiance.z))
-        // The stub's mean radiance about the plumes (cd/m²): a sky above of
-        // irradiance E is E/π, a darker ground below, about E/2π over the
-        // sphere; the Earth's disc in vacuum about E/4π.
-        let ambient = air ? sky.scaled(by: 1 / (2 * Double.pi)) : earth.scaled(by: 1 / (4 * Double.pi))
+        let ambient = Plumes.standInAmbient(f, air: air)
         let lights = timed("lights") { data.clusters.map { light($0.cluster) } }
         var marched: [(distance: Double, cluster: PlumeCluster, light: PlumeLight?, sunlit: Double)] = []
         for ((c, detail), light) in zip(data.clusters, lights) {

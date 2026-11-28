@@ -262,10 +262,6 @@ public enum PlumeAirflow {
         }
     }
 
-    /// The column of the field `member` at x along its axis (m from its
-    /// exit), unfaded and to any length: τ = 2 ∫ σ dr, C = 2π ∫ σ r dr by
-    /// the midpoint rule over its field's extent; the soot is the field
-    /// without its condensate (the kerosene gas phase).
     /// P2's hand-over fade at `x` along its axis (m): the complement of the
     /// trail's line seen side-on, whose nodes fade in linearly over
     /// `window` (a...b, `TrailColumn.Node.fade`), each a Gaussian of σ
@@ -289,6 +285,10 @@ public enum PlumeAirflow {
     /// 2σ).
     public static let trailFadeReach = 2.5
 
+    /// The column of the field `member` at x along its axis (m from its
+    /// exit), unfaded and to any length: τ = 2 ∫ σ dr, C = 2π ∫ σ r dr by
+    /// the midpoint rule over its field's extent; the soot is the field
+    /// without its condensate (the kerosene gas phase).
     public static func column(_ member: PlumeMember, atX x: Double, lineDensity: Double) -> Column {
         var m = member
         m.length = 1e9

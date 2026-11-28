@@ -6,13 +6,17 @@ import OrbitCore
 /// each closed form in its age (`TrailColumn.Node`): one every `spacing`
 /// metres of the jet at the joint, which runs on from the vehicle at the
 /// airspeed V and its excess u there, so every spacing V / (V + u) of the
-/// S-IC's path through the air. Each carries P2's column over `spacing`,
-/// and is along the path σ `jointAlong` (0.6 of its spacing there): as the
-/// jet slows to the air they close up to spacing V / (V + u) apart, as the
-/// exhaust does. `ExhaustTrail` feeds it the same pieces of path it
-/// lays its puffs along: between frames the Hermite cubic, after a reset the
-/// rebuilt climb. So a frame, a rebuild and any warp lay the same nodes at
-/// the same epochs, and every node's state comes from its age alone.
+/// S-IC's path through the air. Each carries P2's column over its local
+/// spacing as it crosses P2's window, σ `jointAlong` along its line, and
+/// from there keeps its extinction, its σ along growing with the local
+/// spacing (at least `alongShare` of it): as the jet slows to the air they
+/// close up to spacing V / (V + u) apart, as the exhaust does, and the
+/// wind's shear turns and stretches the line they lie on
+/// (`TrailColumn.Node.section`, `carried`).
+/// `ExhaustTrail` feeds it the pieces of path: between frames the Hermite
+/// cubic, after a reset the rebuilt climb. So a frame, a rebuild and any
+/// warp lay the same nodes at the same epochs, and every node's state comes
+/// from its age alone.
 ///
 /// Each node takes P2's hand-over as it was where the node was laid: the
 /// frame's own near the vehicle, else the model's at the node's height,
@@ -26,7 +30,11 @@ public final class TrailChain {
     /// A young node's σ along the path (0.6 of the spacing, so that a line
     /// of them is smooth to 0.2 %), m: the width of the kernel P2's
     /// hand-over fade is the complement of (`PlumeAirflow.trailFade`).
-    public static let jointAlong = 0.6 * spacing
+    public static let jointAlong = alongShare * spacing
+    /// The least σ along a node's line, as a share of the local spacing (as
+    /// the coflow closes them up and the shear stretches the line,
+    /// `TrailColumn.Section.spacing`): a line of them smooth to 0.2 %.
+    public static let alongShare = 0.6
     /// How long a node is kept, s (L: Apollo's trails hung for minutes; by
     /// then a node has spread over hundreds of metres).
     public static let lifetime = 600.0
@@ -43,6 +51,20 @@ public final class TrailChain {
     public static let groundCloudTop = 0.0
     /// The height span the air's gradients (N, the shear) are taken over, m.
     public static let gradientSpan = 200.0
+    /// The F-1's exit velocity, m/s (`PlumeModel`'s: the nozzle's, whatever
+    /// the air).
+    public static let exitVelocity = PlumeModel.state(ApolloExhaust.f1.spec, flowFraction: 1,
+                                                      ambient: USStandardAtmosphere1976().state(altitude: 0)).exitVelocity
+
+    /// The heat a kilogram of F-1 exhaust left in the trail brings to air at
+    /// `ambient` K, laid at `airspeed` m/s (J/kg): the pad's
+    /// (`GroundCloud.exhaustHeat`, its stagnation enthalpy above the air's
+    /// in the vehicle's frame, and its afterburning) less the work it has
+    /// done on the moving vehicle, V (v_e − V/2): in the air's frame it
+    /// leaves at v_e − V, its kinetic energy ½ (v_e − V)², not ½ v_e².
+    public static func exhaustHeat(ambient: Double, airspeed v: Double) -> Double {
+        max(GroundCloud.exhaustHeat(ambient: ambient) - v * (exitVelocity - 0.5 * v), 0)
+    }
 
     public private(set) var nodes: [TrailColumn.Node] = []
     /// The serial of `nodes[0]`: node i's is `first + i`, the count laid
@@ -73,7 +95,7 @@ public final class TrailChain {
     /// along `tangent` (the anchor's axes, `frame`'s up and east): its
     /// density and temperature, the buoyancy frequency from the
     /// temperature's lapse, N² = (g/T)(dT/dz + g/c_p), and the wind's shear
-    /// across the path and in all, over `gradientSpan`.
+    /// (∂w/∂z, across the path and in all), over `gradientSpan`.
     static func air(_ profile: AirProfile, height h: Double, tangent: Vec3, frame: AnchorFrame)
         -> (air: TrailColumn.Air, wind: Vec3) {
         let s = profile.sample(altitude: h)
@@ -88,7 +110,7 @@ public final class TrailChain {
         let normal = across.length > 1e-6 ? shear.dot(across.normalized) : 0
         return (TrailColumn.Air(height: h, mixedLayerTop: mixedLayerTop, convective: convective,
                                 frequency: max(n2, 0).squareRoot(), normalShear: normal, totalShear: shear.length,
-                                density: s.density, temperature: s.temperature), wind(s))
+                                density: s.density, temperature: s.temperature, shear: shear), wind(s))
     }
 
     /// Lays the nodes along `curve` from the lattice's place: each at its
@@ -165,7 +187,7 @@ public final class TrailChain {
             }
             guard let hd = head, let column = hd.column, let jet = hd.jet else { continue }
             step = Self.spacing * airspeed / (airspeed + max(jet.excess, 0))
-            let heat = column.lineDensity * GroundCloud.exhaustHeat(ambient: air.temperature)
+            let heat = column.lineDensity * Self.exhaustHeat(ambient: air.temperature, airspeed: airspeed)
                 * (1 - GroundCloud.radiantFraction)
             nodes.append(TrailColumn.Node(
                 laid: t, position: p, tangent: tangent, up: frame.up, wind: wind, spacing: Self.spacing, column: column,
@@ -204,10 +226,14 @@ public final class TrailChain {
     public struct Drawn: Equatable {
         public var medium: GaussianMedium
         public var linePeak: Double
+        /// A node's local spacing (m; for a medium that is not a node, its σ
+        /// along over `alongShare`): what the runs merge by.
+        public var spacing: Double
 
-        public init(medium: GaussianMedium, linePeak: Double) {
+        public init(medium: GaussianMedium, linePeak: Double, spacing: Double? = nil) {
             self.medium = medium
             self.linePeak = linePeak
+            self.spacing = spacing ?? medium.sigma.x / alongShare
         }
     }
 
@@ -216,26 +242,34 @@ public final class TrailChain {
     /// anchor's axes; `lod`).
     public func anchorMedia(at now: Epoch, window: Window?, camera: Vec3? = nil) -> [Drawn] {
         let items = Self.drawn(nodes, first: first, at: now, window: window)
-        return camera.map { Self.lod(items, camera: $0) } ?? items.map(\.drawn)
+        return camera.map { Self.lod(items, camera: $0, window: window) } ?? items.map(\.drawn)
     }
 
+    /// A node as drawn: its serial, its medium and line, and its fade.
+    public typealias Item = (serial: Int, drawn: Drawn, fade: Double)
+
     /// `nodes` (the first's serial `first`) at `now` as drawn in the
-    /// anchor's axes, faded in (`fade`), each with its line's peak; those
-    /// laid later or not yet in, none.
-    public static func drawn(_ nodes: [TrailColumn.Node], first: Int, at now: Epoch, window: Window?)
-        -> [(serial: Int, drawn: Drawn)] {
-        var items: [(serial: Int, drawn: Drawn)] = []
+    /// anchor's axes, faded in (`fade`), each with its line's peak (its
+    /// extinction over its local spacing, `TrailColumn.Section.spacing`);
+    /// those laid later or not yet in, none.
+    public static func drawn(_ nodes: [TrailColumn.Node], first: Int, at now: Epoch, window: Window?) -> [Item] {
+        var items: [Item] = []
         for (i, n) in nodes.enumerated() {
             let age = now - n.laid
             guard age >= 0 else { continue }
-            var g = n.medium(age: age, faded: false)
+            var (g, spacing) = n.drawn(age: age, faded: false)
             let fade = Self.fade(n, age: age, centre: g.centre, window: window)
             guard fade > 0 else { continue }
             g.peakExtinction *= fade
-            let line = n.crossSection(age: age) * fade / (2 * Double.pi * g.sigma.y * g.sigma.z)
-            items.append((first + i, Drawn(medium: g, linePeak: line)))
+            items.append((first + i, Drawn(medium: g, linePeak: linePeak(g, spacing: spacing), spacing: spacing), fade))
         }
         return items
+    }
+
+    /// A node's line's peak, C / (2π σv σw), C its extinction over its
+    /// local spacing (by default its σ along over `alongShare`).
+    static func linePeak(_ g: GaussianMedium, spacing: Double? = nil) -> Double {
+        g.extinctionCrossSection / (spacing ?? g.sigma.x / alongShare) / (2 * Double.pi * g.sigma.y * g.sigma.z)
     }
 
     // MARK: Level of detail
@@ -259,25 +293,41 @@ public final class TrailChain {
         return min(strideShare * d, acrossWidths * max(g.sigma.y, g.sigma.z) / max(across, 1e-3))
     }
 
-    /// The power of two of nodes `spacing` apart a run of `span` m holds.
-    public static func stride(span: Double) -> Int {
-        let want = span / spacing
+    /// The power of two of nodes `spacing` apart (their local spacing) a
+    /// run of `span` m holds.
+    public static func stride(span: Double, spacing: Double = TrailChain.spacing) -> Int {
+        let want = span / max(spacing, 1e-6)
         guard want >= 2 else { return 1 }
         return min(1 << Int(log2(want).rounded(.down)), largestStride)
     }
 
     /// `items` (laid in order, each with its serial) merged in aligned
     /// blocks of serials: a block of `largestStride` is drawn as one where
-    /// even its most demanding member's `stride` (its `allowedSpan`)
-    /// reaches the block's, else as its two halves, and so on down to the
-    /// nodes. A block's own nodes alone merge (a gap in the serials, the
-    /// head's nodes not yet faded in, cuts it). A run's σ along is 0.6 of
-    /// the span allowed at its centre, which changes smoothly where the
-    /// runs double in length (a σ that doubled from one run to the next
-    /// would bump the line ±16 %), and is never less than 0.6 of its own
-    /// span (no beads).
-    public static func lod(_ items: [(serial: Int, drawn: Drawn)], camera: Vec3) -> [Drawn] {
-        let need = items.map { stride(span: allowedSpan($0.drawn.medium, camera: camera)) }
+    /// even its most demanding member's `stride` (its `allowed` span over
+    /// its local spacing) reaches the block's, else as its two halves, and
+    /// so on down to the nodes. A block's own nodes alone merge (a gap in
+    /// the serials, the head's nodes not yet faded in, cuts it). A run's σ
+    /// along is 0.6 of the span allowed at its centre, which changes
+    /// smoothly where the runs double in length (a σ that doubled from one
+    /// run to the next would bump the line ±16 %), and is never less than
+    /// 0.6 of its own span (no beads).
+    ///
+    /// About the joint (`window`) the trail is drawn as P2's complement
+    /// takes it (`PlumeAirflow.trailFade`, σ `jointAlong`): a node still
+    /// fading in is drawn alone, and past the window's end a run is no
+    /// longer than a third of its distance d from it (at least a local
+    /// spacing), so its σ along, 0.2 d, reaches back towards the window
+    /// 0.6 d at 3σ.
+    public static func lod(_ items: [Item], camera: Vec3, window: Window? = nil) -> [Drawn] {
+        let end = window.map { $0.origin + $0.axis * $0.range.upperBound }
+        func allowed(_ g: GaussianMedium, spacing: Double) -> Double {
+            let span = allowedSpan(g, camera: camera)
+            guard let e = end else { return span }
+            return min(span, max(spacing, (g.centre - e).length / 3))
+        }
+        let need = items.map { i in
+            i.fade < 1 ? 1 : stride(span: allowed(i.drawn.medium, spacing: i.drawn.spacing), spacing: i.drawn.spacing)
+        }
         var out: [Drawn] = []
         func emit(_ lo: Int, _ hi: Int, size: Int) {
             guard lo < hi else { return }
@@ -286,7 +336,8 @@ public final class TrailChain {
                     out.append(items[lo].drawn)
                 } else {
                     let run = merge(items[lo..<hi].map(\.drawn.medium))
-                    out.append(Drawn(medium: widened(run.medium, along: 0.6 * allowedSpan(run.medium, camera: camera)),
+                    let spacing = items[lo..<hi].reduce(0) { $0 + $1.drawn.spacing } / Double(hi - lo)
+                    out.append(Drawn(medium: widened(run.medium, along: alongShare * allowed(run.medium, spacing: spacing)),
                                      linePeak: run.linePeak))
                 }
                 return
@@ -327,7 +378,7 @@ public final class TrailChain {
     public static func merge(_ run: [GaussianMedium]) -> Drawn {
         guard let a = run.first, let b = run.last, run.count > 1 else {
             let g = run[0]
-            return Drawn(medium: g, linePeak: g.peakExtinction * (2 * Double.pi).squareRoot() * g.sigma.x / spacing)
+            return Drawn(medium: g, linePeak: linePeak(g))
         }
         func mass(_ g: GaussianMedium) -> Double { g.peakExtinction * pow(2 * Double.pi, 1.5) * g.sigma.x * g.sigma.y * g.sigma.z }
         let masses = run.map(mass), total = masses.reduce(0, +)

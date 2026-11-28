@@ -338,8 +338,8 @@ final class LaunchEffectsTests: XCTestCase {
         var altitude: Double
         var site: Vec3
         var now: Epoch
-        /// Its extinction now, P2's column times its spacing (m²).
-        var extinction: Double { node.crossSection(age: now - node.laid) * node.spacing }
+        /// Its extinction now, P2's column over what it carries (m²).
+        var extinction: Double { node.extinction(age: now - node.laid) }
     }
 
     func trail(_ run: Run, axes: Mat3) throws -> [Laid] {

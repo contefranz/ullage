@@ -124,9 +124,11 @@ media above) in R6's volumes layer. PR1's puffs are retired.
   so that is every 25 V/(V + u) m of the path through the air (the ground
   chord less the wind's drift); as the jet slows they close up, as the
   exhaust does. Each carries P2's column over 25 m, the jet's top-hat state
-  and its heat (λ times the exhaust's heat less what the flames radiate),
-  and the air at its height: N from the sounding's lapse, the wind's shear
-  across the path, the mixed layer's top (1 km, w* 1.5 m/s: L, a July
+  and its heat (λ times the exhaust's heat, less the work it did on the
+  moving vehicle, V(v_e − V/2) per kg with v_e the F-1's exit velocity as
+  P2's jet has it, 3,016 m/s; 1.4 MJ/kg of 11.7 at 500 m/s), and less what
+  the flames radiate), and the air at its height:
+  N from the sounding's lapse, the wind's shear ∂w/∂z, the mixed layer's top (1 km, w* 1.5 m/s: L, a July
   morning on the coast). Its hand-over is the frame's within 500 m of the
   vehicle's height, else the model's (`ExhaustTrail.modelHead`, in 250 m
   bins): the F-1s as the scene gives them, each at its own flow from
@@ -139,21 +141,40 @@ media above) in R6's volumes layer. PR1's puffs are retired.
     `JetPath.path` within 0.002 %);
   - *line thermal:* the bent-over line thermal (Briggs: z³ = 3B(1 −
     cos Nt)/(πβ²N²), β 0.6, held past Nt = π; within 1-2 % of Briggs's
-    neutral and stable rises), its buoyancy and stratification across the
-    line only, B cos θ and N cos θ for a line climbing at θ (along a uniform
-    column buoyancy drives a flow that shows nowhere: standing upright a
-    line does not rise along itself);
-  - *spread:* below the mixed layer's top K = κw*z(1 − z/z_i)² (Troen and
-    Mahrt 1986), above it Schumann's (2012) plume diffusivities in the
-    wind's shear (Konopka's sheared covariance, closed form; to 1e-6 of a
-    thousand small steps), on top of the coflow's growth and the thermal's
-    entrainment;
+    neutral and stable rises), from the virtual origin of a column already
+    R0 = 2σ0 wide, (z + z0)³ − z0³ for z³ with z0 = R0/β (so it starts at
+    rest under the joint, not with a point source's infinite speed), its
+    radius R0 + βz; its buoyancy and stratification across the line only,
+    B cos θ and N cos θ for a line climbing at θ (along a uniform column
+    buoyancy drives a flow that shows nowhere: standing upright a line
+    does not rise along itself);
+  - *section:* a 3-D covariance, Σ(a) = FΣ0Fᵀ + ∫F(a − τ)Q(τ)F(a − τ)ᵀdτ,
+    F = I + aG, G = ∂w/∂z ⊗ up (nilpotent, so closed form): the wind at
+    each height carries the chain of centres and each node's section alike.
+    Its sources Q are the own growth (the coflow's and the thermal's
+    entrainment) every way and the turbulence: below the mixed layer's top
+    K = κw*z(1 − z/z_i)² (Troen and Mahrt 1986), above it Schumann's (2012)
+    plume diffusivities, D_H on the section's depth. For a level line with
+    the shear across it this is Konopka's sheared covariance (to 1e-9);
+    climbing, the shear along the heading turns the line (F t) and the
+    section with it, to 2e-4 of thirty thousand small steps of its
+    equations. The own growth's moments ∫(a − τ)ᵏ W dτ are tabulated
+    when a node is laid (ages 1.3 apart, Hermite between, to 1e-4), so a
+    frame's media take 0.8-1.2 ms at T+120 s (2,400 nodes);
   - *its fade:* linear in how far it is behind the window's start: U a +
     ½ A a² + its drift, A the airspeed's rate where laid.
-- **Drawn** (`TrailChain.anchorMedia`): each node a Gaussian medium, σ 15 m
-  along the path (0.6 of the spacing: a line of them smooth to 0.2 %) at
-  every age, its cross-section's covariance across, its extinction its
-  column times 25 m; with its line's peak, C/(2π σv σw), for the shadows.
+- **Drawn** (`TrailChain.anchorMedia`): each node a Gaussian medium along
+  its line, the chord to the next node as the centres stand (the air's
+  path turned and stretched by the shear, and the drifts' and rises'
+  differences: its length the local spacing, 25 m laid). While it crosses
+  the window a node carries P2's column over its local spacing, so the
+  line there is P2's column per metre however the jet closes the nodes up
+  (over 25 m they over-counted it by 25/spacing, up to 16 %, which the
+  point-source thermal's early widening had hidden), and is 15 m along
+  (P2's complement's σ); from the window's end its extinction is kept and
+  its σ along grows with the local spacing (at least 0.6 of it: a line of
+  them smooth to 0.2 %). The section across it; its line's peak, its
+  extinction over the local spacing over 2π σv σw, for the shadows.
   Young nodes in a frame with a live hand-over fade by where their centre
   is in P2's window along P2's axis (exact whatever the vehicle's turning,
   climbing or speeding up does to the window), older ones by their age.
@@ -167,16 +188,21 @@ media above) in R6's volumes layer. PR1's puffs are retired.
   cross-section and width, between P2's at the window's start and end,
   `Handover.windowColumns`), then goes on from P2's at the window's end,
   growing by the coflow, so the trail's column matches P2's across the
-  joint. Side-on along the axis (`TrailChainTests.testJointsFadesSumToOneSideOn`):
-  - P2's 1 − R and the trail's realised weight sum to one within 5.6 % at
-    T+15 s (a 40 m window), 2.8 % at 30 s, 1.1 % at 60 s and 0.3 % at
-    120 s: what is left is σ² f′ τ′/τ, the column falling across a short
-    window;
+  joint. Side-on along the axis (`TrailChainTests.testJointsFadesSumToOneSideOn`),
+  over eight phases of the node lattice (frames an eighth of its step
+  apart), unmerged and as merged for cameras side-on at 1 and 2.5 km and
+  45° off the axis at 1-3 km ahead and behind (all the same: see Level of
+  detail):
+  - P2's 1 − R and the trail's realised weight sum to one within 2.1-6.4 %
+    at T+15 s (a 40 m window), 1.7-5.0 % at 30 s, 1.2-2.4 % at 60 s,
+    0.7-1.5 % at 75 s and 0.25-0.43 % at 120 s: the lattice's phase sets
+    most of what is left (the ramp's corners sampled a spacing apart, of
+    order h²/(σ 2w)), the column falling across a short window (σ² f′
+    τ′/τ) the rest;
   - P2's faded field and the trail over P2's unfaded field, across the
     window (as PR1's puffs were held, 0.81 ± 0.07 at T+60 s over eight
-    seeds): 0.845-0.991 at T+15 s, 0.984-1.029 at 30 s, 0.989-1.064 at
-    60 s and 0.999-1.076 at 120 s. The T+15 s joint is at 300 m, where
-    LR4's ground cloud takes all of the exhaust.
+    seeds): 0.913-1.000 at T+15 s, 0.948-1.011 at 30 s, 0.970-1.014 at
+    60 s, 0.981-1.007 at 75 s and 0.996-1.060 at 120 s.
 - **Level of detail** (`TrailChain.lod`): runs of nodes, a power of two
   aligned on their serials, are drawn as one Gaussian (their extinction,
   centre, cross covariance with their centres' scatter, albedo and
@@ -185,19 +211,29 @@ media above) in R6's volumes layer. PR1's puffs are retired.
   (a ray down the trail crosses four runs a doubling of the distance, at
   most 40 in all from 100 m to 30 km) and, seen across the view, no longer
   than two of the trail's widths (side-on, nothing is merged that shows),
-  at most 256 nodes. A run's σ along is 0.6 of the span allowed at its
-  centre, which changes smoothly where the runs double (a σ doubling from
-  one run to the next bumps the line ±16 %): side-on the merged line is the
-  nodes' within 0.6 %.
+  at most 256 nodes, its stride counted in the nodes' local spacing (nodes
+  closed up to 10 m are drawn in about as many media as at 25 m). A run's
+  σ along is 0.6 of the span allowed at its centre, which changes smoothly
+  where the runs double (a σ doubling from one run to the next bumps the
+  line ±16 %): side-on the merged line is the nodes' within 0.6 %. About
+  the joint the trail is drawn as P2's complement takes it: a node still
+  fading in is never merged, and past the window's end a run is no longer
+  than a third of its distance from it. Merged as if the joint were not
+  there, side-on from 2.5 km, the fades' sum would be off by up to 25 % at
+  T+75 s and 41 % at 120 s.
 - **`TrailPass`** (`TrailEffect`, TrailShaders): each medium an instanced
   3σ box, back faces only, its chord shaded in closed form through the
   header's segments, each segment's source at its shading depth (one
   inverse each for its end and its source); lit by the Sun through the
   trail's line at the point (the column's own chord, its neighbours'
   included), C2's cloud shadow and the ambient (R3's SH9, or the stand-in);
-  A2's air in front. The media come far to near; two effects draw them
-  about P2's march, those beyond the joint before it and the rest after
-  (R6's volumes layer composites over, so its effects must be ordered).
+  A2's air in front; the stand-in ambient P2's (`Plumes.standInAmbient`:
+  the sky in air, the earthshine in vacuum). A box's front is where it
+  alone reaches an eighth of LR0's threshold (the boxes overlap, about 3.6
+  deep side-on). The media come far to near; two effects draw them about
+  P2's march, those beyond the joint before it and the rest after (R6's
+  volumes layer composites over, so its effects must be ordered); with no
+  joint (past the S-IC's cutoff), about P2's nearest marched cluster.
   Back codes for LR0's reconstruction. The media come from the effects'
   director, which runs with the particles: at their Off tier there is no
   trail.

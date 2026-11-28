@@ -81,7 +81,8 @@ public enum TrailStudio {
         let air = TrailColumn.Air(height: engine.altitude, mixedLayerTop: TrailChain.mixedLayerTop,
                                   convective: TrailChain.convective, frequency: max(n2, 0).squareRoot(), normalShear: 0,
                                   totalShear: 0, density: air0.density, temperature: air0.temperature)
-        let heat = column.lineDensity * GroundCloud.exhaustHeat(ambient: air0.temperature) * (1 - GroundCloud.radiantFraction)
+        let heat = column.lineDensity * TrailChain.exhaustHeat(ambient: air0.temperature, airspeed: v)
+            * (1 - GroundCloud.radiantFraction)
         let start = local(cluster.origin + h.start)
         // A node every spacing of jet at the joint: Δt = spacing / (V + u).
         let dt = TrailChain.spacing / (v + max(jet.excess, 0))

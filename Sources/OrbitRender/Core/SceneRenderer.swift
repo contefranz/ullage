@@ -99,9 +99,9 @@ public final class SceneRenderer {
         let clouds = CloudPass()
         let particles = particles ?? ParticleSystem()
         let plumes = plumes ?? PlumeSystem()
-        let slots = HalfResTransparentPass(effects: [clouds, TrailEffect(particles: particles, part: .beyondJoint),
+        let slots = HalfResTransparentPass(effects: [clouds, TrailEffect(particles: particles, plumes: plumes, part: .beyondJoint),
                                                      PlumeMarchEffect(system: plumes),
-                                                     TrailEffect(particles: particles, part: .nearerThanJoint),
+                                                     TrailEffect(particles: particles, plumes: plumes, part: .nearerThanJoint),
                                                      ParticleSmokeEffect(system: particles), EffectTestEmitters()])
         let post = PostPass()
         let shadows = ShadowPass()

@@ -8,7 +8,9 @@ import OrbitScene
 /// What LR5's trail (TrailPass) costs on the GPU in whole frames, as the app
 /// draws them (every default pass, High): the trail chase at T+75 s
 /// (`p4-trail-chase`) and the frame ledger's max-Q chase (T+80 s, 300 m,
-/// 35° down: the trail seen down its length) and the same at T+120 s. The
+/// 35° down: the trail seen down its length) and the same at T+120 s, and
+/// the low trail at T+30 s from 1.5 km below the vehicle (its nodes closed
+/// up as the jet slows, merged by their local spacing). The
 /// frame is held at its instant, the trail drawn and not, alternating frame
 /// by frame, each waited for; the difference of the medians, as the
 /// ledger's shares are (docs/look/frame-ledger.md). A performance run,
@@ -25,6 +27,7 @@ final class TrailCostTests: XCTestCase {
         ("pad-base t+4", ["met:4"], SnapshotSpec.CameraSpec(yaw: 149, pitch: -2, distance: 62, fov: 62)),
         ("pad-base t+6", ["met:6"], SnapshotSpec.CameraSpec(yaw: 149, pitch: -2, distance: 62, fov: 62)),
         ("pad-base t+8", ["met:8"], SnapshotSpec.CameraSpec(yaw: 149, pitch: -2, distance: 62, fov: 62)),
+        ("ground t+30", ["met:30"], SnapshotSpec.CameraSpec(yaw: 170, pitch: 50, distance: 1_500, fov: 60)),
         ("p4-trail-chase t+75", ["met:75"], nil),
         ("max-q t+80", ["met:80"], SnapshotSpec.CameraSpec(yaw: 170, pitch: -35, distance: 300, fov: 60)),
         ("max-q t+120", ["met:120"], SnapshotSpec.CameraSpec(yaw: 170, pitch: -35, distance: 300, fov: 60)),

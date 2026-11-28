@@ -15,7 +15,7 @@ struct TrailFrame {
     float4 sun;       // xyz: unit to the Sun (world), w: 1 lit
     float4 sunLight;  // rgb: the Sun's lux at the trail (A2's at the camera), w: 1 with C2's cloud shadow
     float4 ambient;   // rgb: the ambient where R3's probe is not drawn (cd/m2, not pre-exposed)
-    float4 params;    // x: 1 with aerial perspective, z: the line's sigma along for its shadows (m)
+    float4 params;    // x: 1 with aerial perspective, y: the boxes a texel's ray crosses (the front's), z: the line's sigma along for its shadows (m)
 };
 
 struct TrailBoxOut {
@@ -108,6 +108,7 @@ fragment EffectVolumeOut trail_box_fragment(TrailBoxOut in [[stage_in]],
     SmokeAmbient amb = orbit_smokeAmbient(lighting, d, asymmetry, tf.ambient.rgb);
     GaussianMedium line = trail_line(g, linePeaks[in.item], tf);
     float exposure = frame.exposure.x;
+    float overlap = max(tf.params.y, 1.0);
 
     // The segments by their depths from the entry (the header's boundaries),
     // each shaded at its source's depth: one inverse each for its far end
@@ -147,7 +148,12 @@ fragment EffectVolumeOut trail_box_fragment(TrailBoxOut in [[stage_in]],
         weighted += covered * (t0 + ts);
         weights += covered;
         transmittance *= 1.0 - lit.a;
-        if (front >= ORBIT_EFFECT_NO_FRONT && orbit_frontReached(1.0 - transmittance, radiance * exposure, e)) {
+        // The front where this box alone has reached its share of the
+        // threshold: the boxes overlap (tf.params.y of them on a ray), and
+        // the front is where their sum reaches it.
+        if (front >= ORBIT_EFFECT_NO_FRONT
+            && (1.0 - transmittance >= e.front.x / overlap
+                || max(radiance.r, max(radiance.g, radiance.b)) * exposure >= e.front.z / overlap)) {
             front = orbit_frontCode((t0 + ts) / len);
         }
         a = b;

@@ -94,10 +94,15 @@ public enum TrailColumn {
         /// B, m³/s², and N, 1/s.
         public var buoyancy: Double
         public var frequency: Double
+        /// The virtual origin, R0/β (m): the column it lifts is already R0
+        /// in radius at age 0, so it rises as a finite source (Briggs), its
+        /// radius R0 + β z.
+        public var origin: Double
 
-        public init(buoyancy: Double, frequency: Double) {
+        public init(buoyancy: Double, frequency: Double, origin: Double = 0) {
             self.buoyancy = max(buoyancy, 0)
             self.frequency = max(frequency, 0)
+            self.origin = max(origin, 0)
         }
 
         /// The buoyancy per metre of `heat` J/m in air of `density`
@@ -107,23 +112,25 @@ public enum TrailColumn {
             return 9.806_65 * heat / (density * 1_004.7 * temperature)
         }
 
-        /// The rise at age `t` (s), m: (3 B (1 − cos N t) / (π β² N²))^(1/3),
-        /// held at its peak past N t = π; (3 B t² / (2 π β²))^(1/3) where N t
-        /// is small (the same, to its series).
+        /// The rise at age `t` (s), m, from the virtual origin z0 = `origin`:
+        /// (z + z0)³ − z0³ = 3 B (1 − cos N t) / (π β² N²), held at its peak
+        /// past N t = π; 3 B t² / (2 π β²) where N t is small (the same, to
+        /// its series). With z0 = 0, the point source.
         public func rise(age t: Double) -> Double {
             let beta2 = Self.entrainment * Self.entrainment, t = max(t, 0)
             let nt = min(frequency * t, Double.pi)
             // (1 − cos x) / x² = 2 sin²(x/2) / x², ½ at x = 0.
             let half = nt < 1e-4 ? 0.5 - nt * nt / 24 : 2 * pow(sin(0.5 * nt), 2) / (nt * nt)
             let tEff = frequency > 0 ? min(t, Double.pi / frequency) : t
-            return cbrt(3 * buoyancy * 2 * half * tEff * tEff / (2 * Double.pi * beta2))
+            let rhs = 3 * buoyancy * 2 * half * tEff * tEff / (2 * Double.pi * beta2)
+            return cbrt(rhs + origin * origin * origin) - origin
         }
 
         /// The rise's speed at age `t`, m/s.
         public func speed(age t: Double) -> Double {
-            let z = rise(age: t)
+            let z = rise(age: t) + origin
             guard z > 0, frequency * t < Double.pi else { return 0 }
-            // π β² z² ż = (B / N) sin N t, or B t.
+            // π β² (z + z0)² ż = (B / N) sin N t, or B t.
             let p = frequency > 0 ? buoyancy / frequency * sin(frequency * t) : buoyancy * t
             return p / (Double.pi * Self.entrainment * Self.entrainment * z * z)
         }
@@ -230,9 +237,13 @@ public enum TrailColumn {
         public var totalShear: Double
         public var density: Double
         public var temperature: Double
+        /// The wind's shear, ∂w/∂z (the anchor's axes, 1/s): nodes at
+        /// different heights drift on different winds, so the chain and each
+        /// node deform by F = I + (∂w/∂z ⊗ up) t (`Node.sectionCovariance`).
+        public var shear: Vec3
 
         public init(height: Double, mixedLayerTop: Double, convective: Double, frequency: Double, normalShear: Double,
-                    totalShear: Double, density: Double, temperature: Double) {
+                    totalShear: Double, density: Double, temperature: Double, shear: Vec3 = .zero) {
             self.height = height
             self.mixedLayerTop = mixedLayerTop
             self.convective = convective
@@ -241,29 +252,107 @@ public enum TrailColumn {
             self.totalShear = totalShear
             self.density = density
             self.temperature = temperature
+            self.shear = shear
+        }
+    }
+
+    /// D_V above the mixed layer (m²/s): Schumann's (2012) c_V w′² / N, c_V
+    /// 0.2, w′ 0.1 m/s, N at least 0.001 1/s.
+    public static func verticalDiffusivity(frequency n: Double, turbulence w: Double = 0.1) -> Double {
+        0.2 * w * w / max(n, 0.001)
+    }
+
+    /// A node's cross-section at an age, in 3-D: the line through it and
+    /// the covariance across it (`Node.section`).
+    public struct Section: Equatable {
+        /// The line from the node to its next one, as their centres stand
+        /// (m, the anchor's axes): its direction is the line's there, its
+        /// length the local spacing.
+        public var line: Vec3
+        /// The node's covariance Σ(a) (m², the anchor's axes) with the
+        /// line's own length left out: across `line` it is the line's.
+        public var covariance: Mat3
+        /// Σ across the line: the slice of the line's density by the plane
+        /// across it (y its horizontal across, z the rest; `Spread`), its
+        /// principal axes (unit) and their σ (m), the major first.
+        public var spread: Spread
+        public var major: Vec3
+        public var minor: Vec3
+        public var majorSigma: Double
+        public var minorSigma: Double
+
+        public var direction: Vec3 { line.length > 1e-12 ? line.normalized : line }
+        public var spacing: Double { line.length }
+    }
+
+    /// Six-point Gauss–Legendre on [−1, 1]: the positive abscissae and
+    /// their weights.
+    static let gauss6: [(x: Double, w: Double)] = [(0.238_619_186_083_196_9, 0.467_913_934_572_691_0),
+                                                   (0.661_209_386_466_264_5, 0.360_761_573_048_138_6),
+                                                   (0.932_469_514_203_152_1, 0.171_324_492_379_170_4)]
+
+    /// Four-point Gauss–Legendre on [−1, 1]: the positive abscissae and
+    /// their weights.
+    static let gauss4: [(x: Double, w: Double)] = [(0.339_981_043_584_856_3, 0.652_145_154_862_546_1),
+                                                   (0.861_136_311_594_052_6, 0.347_854_845_137_453_9)]
+
+    static func outer(_ a: Vec3, _ b: Vec3) -> Mat3 { Mat3(rows: b * a.x, b * a.y, b * a.z) }
+
+    /// A node's own growth's moments, I0 = ∫₀ᵍ W dτ and I1 = ∫₀ᵍ τ W dτ, and
+    /// W, at ages g from 0 to `ageLimit` (s): halving back from the
+    /// window's end to a sixteenth of it, and from it on each 1.3 times the
+    /// last, with the thermal's peak among them (W's kinks fall on them),
+    /// each step by four-point Gauss–Legendre. Between them I0 and I1 are
+    /// cubic Hermite in the age, their derivatives W and τ W (to 1e-4 of
+    /// them, or of σ0² a and σ0² a² where they are small); so J0 = I0 and
+    /// J1 = a I0 − I1 at any age are a lookup, the node's own as the rest
+    /// is.
+    struct Moments {
+        static let ageLimit = 1.1 * TrailChain.lifetime
+        var ages: [Double] = []
+        var w: [Double] = []
+        var i0: [Double] = []
+        var i1: [Double] = []
+
+        /// J0 and J1 at age `a`, or nil past the table.
+        func moments(age a: Double) -> (Double, Double)? {
+            guard let last = ages.last, a <= last, ages.count > 1 else { return nil }
+            var lo = 0, hi = ages.count - 1
+            while hi - lo > 1 {
+                let mid = (lo + hi) / 2
+                if ages[mid] <= a { lo = mid } else { hi = mid }
+            }
+            let x0 = ages[lo], x1 = ages[hi], h = x1 - x0, t = h > 0 ? (a - x0) / h : 0
+            let t2 = t * t, t3 = t2 * t
+            let h00 = 2 * t3 - 3 * t2 + 1, h10 = t3 - 2 * t2 + t, h01 = -2 * t3 + 3 * t2, h11 = t3 - t2
+            let i0a = h00 * i0[lo] + h10 * h * w[lo] + h01 * i0[hi] + h11 * h * w[hi]
+            let i1a = h00 * i1[lo] + h10 * h * x0 * w[lo] + h01 * i1[hi] + h11 * h * x1 * w[hi]
+            return (i0a, a * i0a - i1a)
         }
     }
 
     /// A node of the trail: `spacing` metres of exhaust left in the air at
     /// `laid`, where P2's plume handed it over, as one Gaussian whose every
     /// parameter is closed form in its age:
-    /// - its cross-section: P2's column's Gaussian width σ0 = C/(τ √(2π)),
-    ///   grown as the jet goes on spreading in the coflow (`Coflow`, from the
+    /// - its cross-section (`section`): P2's column's Gaussian width σ0, grown
+    ///   as the jet goes on spreading in the coflow (`Coflow`, from the
     ///   hand-over's top-hat jet: σ0 b(a)/b0) and as the line thermal
-    ///   entrains (`LineThermal`, its radius β z, σ β z/2), and spread by
-    ///   the turbulence below or above the mixed layer's top;
+    ///   entrains (`LineThermal`, its radius R0 + β z, σ half of it), spread
+    ///   by the turbulence below or above the mixed layer's top, and turned
+    ///   and stretched by the wind's shear with the line it lies on;
     /// - its place: where laid, carried on the wind, risen by the thermal,
     ///   and drifted back along the path by the jet's excess speed;
     /// - its extinction: the column's cross-section per metre times its
-    ///   length, conserved as it spreads (κ λ for the smoke's mass), faded
-    ///   in linearly over the hand-over's window by the distance it has
-    ///   gone from the window's start, U a plus the jet's drift (P2's
-    ///   plume fading out linearly over the same window, so the two sum to
-    ///   one).
+    ///   spacing at the joint, conserved as it spreads (κ λ for the smoke's
+    ///   mass), faded in linearly in how far it has gone from the window's
+    ///   start, U a + ½ A a² plus the jet's drift (P2 fading out as the
+    ///   complement of that ramp seen through σ along, `PlumeAirflow
+    ///   .trailFade`).
     public struct Node: Equatable {
         public var laid: Epoch
         /// Where laid, the anchor's axes (m); the path's direction there
-        /// (unit, the vehicle's motion) and the local vertical.
+        /// (unit, the vehicle's motion through the air) and the local
+        /// vertical.
         public var position: Vec3
         public var tangent: Vec3
         public var up: Vec3
@@ -291,6 +380,16 @@ public enum TrailColumn {
         public var windowColumns: (start: PlumeAirflow.Column, end: PlumeAirflow.Column)?
         /// The age at which it has crossed the window (s), `fadeIn`, kept.
         public private(set) var crossed = 0.0
+        /// The jet's half-width (m) and excess (m/s) laid, and its
+        /// half-width as it crossed the window, kept.
+        private var laidHalfWidth = 1e-9
+        private var laidExcess = 0.0
+        private var crossedHalfWidth = 1e-9
+        /// Its local spacing as it crossed the window (m), kept: what it
+        /// carries P2's column over from then on (`carried`).
+        public private(set) var crossedSpacing = 25.0
+        /// Its own growth's moments, tabulated when laid (`Moments`).
+        private var table = Moments()
 
         public init(laid: Epoch, position: Vec3, tangent: Vec3, up: Vec3, wind: Vec3, spacing: Double,
                     column: PlumeAirflow.Column, coflow: Coflow, heat: Double, air: Air, window: Double,
@@ -309,7 +408,49 @@ public enum TrailColumn {
             self.window = window
             self.acceleration = acceleration
             self.windowColumns = windowColumns
+            let start = coflow.state(age: 0)
+            laidHalfWidth = max(start.halfWidth, 1e-9)
+            laidExcess = start.excess
             crossed = fadeIn
+            let jet = coflow.state(age: crossed)
+            crossedHalfWidth = max(jet.halfWidth, 1e-9)
+            crossedSpacing = max(line(age: crossed, jet: jet, thermal: thermal).length, 1e-3)
+            table = tabulated()
+        }
+
+        /// Its `Moments`.
+        func tabulated() -> Moments {
+            let th = thermal
+            let first = max(crossed, 0.02)
+            var ages = [0.0, first / 16, first / 8, first / 4, first / 2], g = first
+            while g < Moments.ageLimit {
+                ages.append(g)
+                g *= 1.3
+            }
+            ages.append(Moments.ageLimit)
+            if th.frequency > 0, case let peak = Double.pi / th.frequency, peak < Moments.ageLimit, !ages.contains(peak) {
+                ages.append(peak)
+                ages.sort()
+            }
+            var m = Moments()
+            m.ages = ages
+            var i0 = 0.0, i1 = 0.0
+            for (k, a) in ages.enumerated() {
+                if k > 0 {
+                    let lo = ages[k - 1], half = 0.5 * (a - lo), mid = 0.5 * (a + lo)
+                    for q in TrailColumn.gauss4 {
+                        for tau in [mid - half * q.x, mid + half * q.x] {
+                            let w = q.w * half * growth(age: tau, jet: coflow.state(age: tau), thermal: th)
+                            i0 += w
+                            i1 += w * tau
+                        }
+                    }
+                }
+                m.w.append(growth(age: a, jet: coflow.state(age: a), thermal: th))
+                m.i0.append(i0)
+                m.i1.append(i1)
+            }
+            return m
         }
 
         public static func == (a: Node, b: Node) -> Bool {
@@ -319,30 +460,42 @@ public enum TrailColumn {
                 && a.windowColumns?.start == b.windowColumns?.start && a.windowColumns?.end == b.windowColumns?.end
         }
 
+        typealias JetState = (halfWidth: Double, excess: Double, drift: Double)
+
         /// Its cross-section's own width at age `a` (m), before the thermal's
         /// entrainment and the air's turbulence: P2's where it is in the
         /// window while it crosses it, then the coflow's growth from P2's at
         /// the window's end (without the window's widths, the coflow's from
         /// `startWidth`).
         public func ownWidth(age a: Double) -> Double {
-            let a = max(a, 0), h0 = max(coflow.state(age: 0).halfWidth, 1e-9)
-            guard let c = windowColumns, window > 0 else { return startWidth * coflow.state(age: a).halfWidth / h0 }
-            let ws = c.start.sigma, we = c.end.sigma
-            if a <= crossed { return ws + (we - ws) * windowShare(age: a) }
-            return we * coflow.state(age: a).halfWidth / max(coflow.state(age: crossed).halfWidth, 1e-9)
+            let a = max(a, 0)
+            return ownWidth(age: a, jet: coflow.state(age: a))
         }
 
-        /// How far through the window it is at age `a`, 0...1.
-        public func windowShare(age a: Double) -> Double {
-            window > 0 ? min(max(travelled(age: a) / window, 0), 1) : 1
+        func ownWidth(age a: Double, jet: JetState) -> Double {
+            guard let c = windowColumns, window > 0 else { return startWidth * jet.halfWidth / laidHalfWidth }
+            if a <= crossed {
+                return c.start.sigma + (c.end.sigma - c.start.sigma) * share(travelled(age: a, drift: jet.drift))
+            }
+            return c.end.sigma * jet.halfWidth / crossedHalfWidth
         }
+
+        /// Its own width laid (m), σ0: P2's at the window's start (without
+        /// the window's widths, `startWidth`).
+        public var laidWidth: Double { (window > 0 ? windowColumns?.start.sigma : nil) ?? startWidth }
+
+        /// How far through the window it is at age `a`, 0...1.
+        public func windowShare(age a: Double) -> Double { share(travelled(age: a)) }
+
+        func share(_ travelled: Double) -> Double { window > 0 ? min(max(travelled / window, 0), 1) : 1 }
 
         /// Its extinction cross-section per metre at age `a` (m): P2's where
         /// it is in the window, then P2's at its end (without the window's
         /// columns, `column`'s).
-        public func crossSection(age a: Double) -> Double {
+        public func crossSection(age a: Double) -> Double { crossSection(share: windowShare(age: a)) }
+
+        func crossSection(share f: Double) -> Double {
             guard let c = windowColumns else { return column.crossSection }
-            let f = windowShare(age: a)
             return c.start.crossSection + (c.end.crossSection - c.start.crossSection) * f
         }
 
@@ -363,37 +516,168 @@ public enum TrailColumn {
 
         /// Its line thermal, across it: the buoyancy's part across the line,
         /// B cos θ, and the stratification's for a rise that climbs cos θ of
-        /// it, N cos θ (level, Briggs's; standing upright, none).
+        /// it, N cos θ (level, Briggs's; standing upright, none), from the
+        /// virtual origin of a column already R0 = 2 σ0 in radius
+        /// (`LineThermal.origin`, R0 / β).
         public var thermal: LineThermal {
             let c = rising.share
             return LineThermal(buoyancy: c * LineThermal.buoyancy(heat: heat, density: air.density,
                                                                   temperature: air.temperature),
-                               frequency: c * air.frequency)
+                               frequency: c * air.frequency, origin: 2 * laidWidth / LineThermal.entrainment)
         }
 
-        /// Its cross-section's covariance at age `a` (s), in the plane across
-        /// the path (y horizontal, z up), m².
-        public func spread(age a: Double) -> Spread {
-            let s0 = startWidth, a = max(a, 0)
-            let grown = ownWidth(age: a)
-            let entrained = 0.5 * LineThermal.entrainment * thermal.rise(age: a)
-            let own = grown * grown + entrained * entrained
-            let start = Spread(sigma: s0)
-            let turbulent: Spread
-            if air.height < air.mixedLayerTop {
-                let k = mixedLayerDiffusivity(height: air.height, top: air.mixedLayerTop, convective: air.convective)
-                turbulent = start.diffused(after: a, diffusivity: k)
-            } else {
-                turbulent = start.schumann(after: a, normalShear: air.normalShear, totalShear: air.totalShear,
-                                           frequency: air.frequency)
-            }
-            return Spread(yy: turbulent.yy - s0 * s0 + own, yz: turbulent.yz, zz: turbulent.zz - s0 * s0 + own)
+        /// W(a), its own variance's growth since laid (m²): the coflow's,
+        /// ownWidth² − σ0², and the thermal's, its σ ½ β (z + z0) (σ0 at
+        /// z = 0) squared less σ0². Each grows the section every way across
+        /// the line it then lies on.
+        func growth(age a: Double, jet: JetState, thermal th: LineThermal) -> Double {
+            let s0 = laidWidth, grown = ownWidth(age: a, jet: jet)
+            let entrained = 0.5 * LineThermal.entrainment * (th.rise(age: a) + th.origin)
+            return grown * grown + entrained * entrained - 2 * s0 * s0
         }
+
+        /// J0 and J1, ∫₀ᵃ (a − τ)ᵏ W(τ) dτ: from its table (`Moments`), and
+        /// past it (or untabulated) by six-point Gauss–Legendre over the
+        /// pieces between W's kinks (the window's end, the thermal's peak).
+        func growthMoments(age a: Double, thermal th: LineThermal) -> (Double, Double) {
+            guard a > 0 else { return (0, 0) }
+            if let m = table.moments(age: a) { return m }
+            return integratedMoments(age: a, thermal: th)
+        }
+
+        func integratedMoments(age a: Double, thermal th: LineThermal) -> (Double, Double) {
+            guard a > 0 else { return (0, 0) }
+            let peak = th.frequency > 0 ? Double.pi / th.frequency : a
+            let c1 = min(max(crossed, 0), a), c2 = min(max(peak, c1), a)
+            var j0 = 0.0, j1 = 0.0
+            func piece(_ lo: Double, _ hi: Double) {
+                guard hi > lo else { return }
+                let half = 0.5 * (hi - lo), mid = 0.5 * (hi + lo)
+                func add(_ tau: Double, _ weight: Double) {
+                    let w = weight * half * growth(age: tau, jet: coflow.state(age: tau), thermal: th)
+                    j0 += w
+                    j1 += w * (a - tau)
+                }
+                for q in TrailColumn.gauss6 {
+                    add(mid - half * q.x, q.w)
+                    add(mid + half * q.x, q.w)
+                }
+            }
+            piece(0, c1)
+            piece(c1, c2)
+            piece(c2, a)
+            return (j0, j1)
+        }
+
+        /// Its cross-section at age `a` (s), in 3-D.
+        ///
+        /// The wind at a height z + δz is w + s δz, s = ∂w/∂z (`Air.shear`,
+        /// horizontal), so the air about the node deforms by F(a) = I + a G,
+        /// G = s ⊗ up, as the chain of centres does (each carried on the wind
+        /// at its own height). G² = 0, so the covariance, dΣ/dτ = G Σ + Σ Gᵀ
+        /// + Q(τ), is closed form:
+        ///   Σ(a) = F Σ0 Fᵀ + ∫₀ᵃ F(a − τ) Q(τ) F(a − τ)ᵀ dτ,
+        ///   F X Fᵀ = X + x (s ⊗ X up + X up ⊗ s) + x² (upᵀ X up) s ⊗ s,
+        /// with Σ0 = σ0² (I − t ⊗ t) across the laid tangent t (the line's own
+        /// length, along F t, drops out across it) and the sources
+        /// Q = 2 D + W′ I: the own growth (`growth`) every way, and the
+        /// turbulence: below the mixed layer's top K I (Troen and Mahrt);
+        /// above it Schumann's D_V up ⊗ up and D_H across it, D_H = c_H D²
+        /// S_T on the plume's depth D² = 8 σzz, σzz = c σ0² + 2 D_V τ + c W
+        /// (c = 1 − (t · up)², the section's vertical share). So with
+        /// M_k = ∫ (a − τ)ᵏ Q dτ, whose W′ parts integrate by parts to W(a),
+        /// J0 and 2 J1 (`growthMoments`), the integral is M0 + s ⊗ M1 up +
+        /// M1 up ⊗ s + (upᵀ M2 up) s ⊗ s. For a level line with the shear
+        /// across it this is Konopka's (`Spread.sheared`); climbing at θ, the
+        /// shear across the section is S cos θ, and along the heading it
+        /// tilts the line itself (F t).
+        ///
+        /// The line through the node runs to its next one, laid Δt = spacing
+        /// / (V + u0) later: V Δt of the air's path, now F t long, the
+        /// difference of their drifts, u(a) Δt along t, and of their rises,
+        /// ż Δt (the younger lower while it rises). Across that line Σ is
+        /// the line's own cross-section (a line of Gaussians whose length
+        /// along it goes to infinity has, in any plane across it, the
+        /// covariance P Σ P, P = I − d ⊗ d).
+        public func section(age a: Double) -> Section {
+            let a = max(a, 0)
+            return section(age: a, jet: coflow.state(age: a), thermal: thermal)
+        }
+
+        func section(age a: Double, jet: JetState, thermal th: LineThermal) -> Section {
+            let u = up, t = tangent, ut = u.dot(t), c = max(1 - ut * ut, 0)
+            let s = air.shear - u * air.shear.dot(u), sheared = s.lengthSquared > 1e-30
+            let s0 = laidWidth, v0 = s0 * s0
+            let w = growth(age: a, jet: jet, thermal: th)
+            let above = air.height >= air.mixedLayerTop, st = abs(air.totalShear)
+            let (j0, j1) = sheared || (above && st > 0) ? growthMoments(age: a, thermal: th) : (0, 0)
+            // The turbulence's M0 (horizontal and vertical) and the parts of
+            // M1 and M2 along up.
+            let horizontal, vertical, m1, m2: Double
+            if above {
+                let dv = TrailColumn.verticalDiffusivity(frequency: air.frequency)
+                horizontal = 16 * 0.1 * st * (c * v0 * a + dv * a * a + c * j0)
+                vertical = 2 * dv * a
+                m1 = dv * a * a + j0
+                m2 = 2.0 / 3.0 * dv * a * a * a + 2 * j1
+            } else {
+                let k = mixedLayerDiffusivity(height: air.height, top: air.mixedLayerTop, convective: air.convective)
+                horizontal = 2 * k * a
+                vertical = horizontal
+                m1 = k * a * a + j0
+                m2 = 2.0 / 3.0 * k * a * a * a + 2 * j1
+            }
+            var sigma = Mat3.identity * (v0 + horizontal + w) + TrailColumn.outer(t, t) * -v0
+                + TrailColumn.outer(u, u) * (vertical - horizontal)
+            if sheared {
+                let b = (u - t * ut) * (v0 * a) + u * m1
+                sigma = sigma + TrailColumn.outer(s, b) + TrailColumn.outer(b, s) + TrailColumn.outer(s, s) * (v0 * a * a * c + m2)
+            }
+            let line = self.line(age: a, jet: jet, thermal: th)
+            let d = line.length > 1e-9 ? line.normalized : t
+            let side = d.cross(u)
+            let e1 = side.length > 1e-6 ? side.normalized : PlumeLook.perpendicular(d), e2 = e1.cross(d)
+            let spread = Spread(yy: e1.dot(sigma * e1), yz: e1.dot(sigma * e2), zz: e2.dot(sigma * e2))
+            let p = spread.principal
+            let major = e1 * cos(p.angle) + e2 * sin(p.angle)
+            return Section(line: line, covariance: sigma, spread: spread, major: major, minor: d.cross(major),
+                           majorSigma: p.major, minorSigma: p.minor)
+        }
+
+        /// The line from it to its next node at age `a` (`Section.line`).
+        func line(age a: Double, jet: JetState, thermal th: LineThermal) -> Vec3 {
+            let t = tangent, u = up, ut = u.dot(t), s = air.shear - u * air.shear.dot(u)
+            let v = coflow.stream, dt = spacing / max(v + laidExcess, 1e-6)
+            return (t + s * (a * ut)) * (v * dt) + t * (jet.excess * dt) - rising.direction * (th.speed(age: a) * dt)
+        }
+
+        /// The metres of its line it carries P2's column over at age `a`:
+        /// its local spacing while it crosses the window, so that the line
+        /// there is P2's column per metre however the jet closes the nodes up
+        /// (`spacing`, 25 m, as laid), then that as it crossed, kept (its
+        /// extinction conserved as the line closes up and stretches on).
+        public func carried(age a: Double) -> Double {
+            let a = max(a, 0)
+            guard a < crossed else { return crossedSpacing }
+            return line(age: a, jet: coflow.state(age: a), thermal: thermal).length
+        }
+
+        /// Its extinction at age `a` unfaded, m²: P2's column per metre over
+        /// what it carries (`carried`).
+        public func extinction(age a: Double) -> Double { crossSection(age: a) * carried(age: a) }
+
+        /// Its cross-section's covariance at age `a` (s), in the plane across
+        /// its line (y horizontal, z the rest), m² (`section`).
+        public func spread(age a: Double) -> Spread { section(age: a).spread }
 
         /// Where its centre is at age `a`, the anchor's axes.
         public func centre(age a: Double) -> Vec3 {
             let a = max(a, 0)
-            return position + wind * a + rising.direction * thermal.rise(age: a) - tangent * coflow.state(age: a).drift
+            return centre(age: a, drift: coflow.state(age: a).drift, rise: thermal.rise(age: a))
+        }
+
+        func centre(age a: Double, drift: Double, rise: Double) -> Vec3 {
+            position + wind * a + rising.direction * rise - tangent * drift
         }
 
         /// How far it is behind the window's start at age `a` (m), which
@@ -402,14 +686,19 @@ public enum TrailColumn {
         /// the air.
         public func travelled(age a: Double) -> Double {
             let a = max(a, 0)
-            return coflow.stream * a + 0.5 * acceleration * a * a + coflow.state(age: a).drift
+            return travelled(age: a, drift: coflow.state(age: a).drift)
+        }
+
+        func travelled(age a: Double, drift: Double) -> Double {
+            coflow.stream * a + 0.5 * acceleration * a * a + drift
         }
 
         /// Its fade-in at age `a`, 0...1: linear in how far it is behind
-        /// the window's start, so that a line of them, laid as the vehicle
-        /// climbs, ramps linearly over the window behind it (seen through
-        /// its σ along the path, `TrailChain.jointAlong`: P2's fade is the
-        /// complement of that, `PlumeAirflow.trailFade`).
+        /// the window's start, U a + ½ A a² + its drift (`travelled`), so
+        /// that a line of them, laid as the vehicle climbs, ramps linearly
+        /// over the window behind it; P2 fades as the complement of that
+        /// ramp seen through σ along (`TrailChain.jointAlong`,
+        /// `PlumeAirflow.trailFade`).
         public func fade(age a: Double) -> Double { window > 0 ? min(max(travelled(age: a) / window, 0), 1) : 1 }
 
         /// The age at which it has crossed the window (its fade complete), s.
@@ -425,22 +714,30 @@ public enum TrailColumn {
         }
 
         /// The node at age `a` as a Gaussian medium, centred at the anchor's
-        /// `origin` subtracted (camera-relative, say): along the path σ 0.6
-        /// of its spacing at every age (a line of them is smooth to 0.2 %;
-        /// a uniform column's spreading along itself shows nowhere, and at
-        /// its head P2's fade is the complement of that σ,
-        /// `PlumeAirflow.trailFade`); across, the covariance's principal
-        /// axes; its peak from its extinction cross-section C × spacing.
+        /// `origin` subtracted (camera-relative, say): along its line σ
+        /// `TrailChain.jointAlong` while it crosses the window (where P2's
+        /// fade is the complement of that σ, however close the jet has
+        /// brought the nodes), then growing with its local spacing from there
+        /// (at least 0.6 of it, so a line of them is smooth to 0.2 %);
+        /// across, its section's principal axes (`section`); its peak from its
+        /// extinction cross-section, C × `carried`.
         public func medium(age a: Double, origin: Vec3 = .zero, faded: Bool = true) -> GaussianMedium {
-            let sp = spread(age: a), p = sp.principal
-            let across = tangent.cross(up).normalized, vertical = across.cross(tangent).normalized
-            let u = across * cos(p.angle) + vertical * sin(p.angle)
-            let along = 0.6 * spacing
-            let sigma = Vec3(along, max(p.major, 1e-3), max(p.minor, 1e-3))
-            let cross = crossSection(age: a) * spacing * (faded ? fade(age: a) : 1)
-            return GaussianMedium(centre: centre(age: a) - origin, axisU: tangent, axisV: u, sigma: sigma,
-                                  peakExtinction: cross / (pow(2 * Double.pi, 1.5) * sigma.x * sigma.y * sigma.z),
-                                  albedo: Spectrum3(repeating: column.albedo), asymmetry: column.asymmetry)
+            drawn(age: a, origin: origin, faded: faded).medium
+        }
+
+        /// The medium (`medium`) and its local spacing, m.
+        func drawn(age a: Double, origin: Vec3 = .zero, faded: Bool = true) -> (medium: GaussianMedium, spacing: Double) {
+            let a = max(a, 0), jet = coflow.state(age: a), th = thermal
+            let x = section(age: a, jet: jet, thermal: th)
+            let along = a < crossed ? TrailChain.jointAlong : TrailChain.jointAlong * x.spacing / crossedSpacing
+            let sigma = Vec3(max(along, 1e-3), max(x.majorSigma, 1e-3), max(x.minorSigma, 1e-3))
+            let through = share(travelled(age: a, drift: jet.drift))
+            let cross = crossSection(share: through) * (a < crossed ? x.spacing : crossedSpacing) * (faded ? through : 1)
+            let g = GaussianMedium(centre: centre(age: a, drift: jet.drift, rise: th.rise(age: a)) - origin,
+                                   axisU: x.direction, axisV: x.major, sigma: sigma,
+                                   peakExtinction: cross / (pow(2 * Double.pi, 1.5) * sigma.x * sigma.y * sigma.z),
+                                   albedo: Spectrum3(repeating: column.albedo), asymmetry: column.asymmetry)
+            return (g, x.spacing)
         }
     }
 }

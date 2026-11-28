@@ -12,14 +12,22 @@ final class TrailLookTests: XCTestCase {
     struct Light {
         let width: Int, height: Int
         let luminance: [Double]
+        let light: [Float]
 
         init(_ out: SnapshotRenderer.Output) throws {
             let light = try XCTUnwrap(out.light, "no HDR light")
+            self.light = light
             width = out.shot.width
             height = out.shot.height
             luminance = (0..<(width * height)).map { i in
                 0.2126 * Double(light[4 * i]) + 0.7152 * Double(light[4 * i + 1]) + 0.0722 * Double(light[4 * i + 2])
             }
+        }
+
+        /// The linear Rec. 709 light at pixel (x, y), rounded.
+        func rgb(_ x: Double, _ y: Double) -> (Double, Double, Double) {
+            let i = min(max(Int(y.rounded()), 0), height - 1) * width + min(max(Int(x.rounded()), 0), width - 1)
+            return (Double(light[4 * i]), Double(light[4 * i + 1]), Double(light[4 * i + 2]))
         }
 
         func at(_ x: Double, _ y: Double) -> Double {
@@ -35,8 +43,9 @@ final class TrailLookTests: XCTestCase {
     /// the brightest pixel along the line's principal axis (of the pixels
     /// over `floor` times the frame's median), while its centre is over
     /// `floor` times the median: (distance from the tip, width, centre's
-    /// luminance), the stations 20 px within the frame.
-    static func widths(_ l: Light, step: Double = 4, floor: Double = 5) -> [(s: Double, width: Double, centre: Double)] {
+    /// luminance, and its pixel), the stations 20 px within the frame.
+    static func widths(_ l: Light, step: Double = 4, floor: Double = 5)
+        -> [(s: Double, width: Double, centre: Double, x: Double, y: Double)] {
         let sorted = l.luminance.sorted(), median = max(sorted[sorted.count / 2], 1e-9)
         var tip = (x: 0.0, y: 0.0), best = -1.0
         var sx = 0.0, sy = 0.0, sxx = 0.0, syy = 0.0, sxy = 0.0, n = 0.0
@@ -60,7 +69,7 @@ final class TrailLookTests: XCTestCase {
         // Pointing from the tip into the line.
         if (mx - tip.x) * d.x + (my - tip.y) * d.y < 0 { d = (-d.x, -d.y) }
         let across = (x: -d.y, y: d.x)
-        var out: [(Double, Double, Double)] = []
+        var out: [(Double, Double, Double, Double, Double)] = []
         var s = step
         while true {
             let c = (x: tip.x + d.x * s, y: tip.y + d.y * s)
@@ -73,7 +82,7 @@ final class TrailLookTests: XCTestCase {
             }
             guard let peak = profile.max(by: { $0.v < $1.v }), peak.v > floor * median else { break }
             let half = profile.filter { $0.v >= 0.5 * peak.v }
-            out.append((s, (half.last!.t - half.first!.t) + 0.5, peak.v))
+            out.append((s, (half.last!.t - half.first!.t) + 0.5, peak.v, c.x + across.x * peak.t, c.y + across.y * peak.t))
             s += step
         }
         return out
@@ -163,9 +172,17 @@ final class TrailLookTests: XCTestCase {
     /// laid as the launch lays it (`TrailStudio`), side-on from 700 m. Past
     /// the flame, from one station to the next (4 px) the line's width,
     /// averaged over three stations (P2's eddies shake its edge a station
-    /// at a time), changes by under 10 % through the joint and on.
+    /// at a time), changes by under 10 % through the joint and on; and its
+    /// colour along its middle, as CIE L*a*b* (white the brightest of those
+    /// stations, averaged alike), past the flame's bright core, does not
+    /// step: P2's glow fades smoothly into the smoke, and outside the air P2
+    /// and the trail take the same ambient (`Plumes.standInAmbient`; here
+    /// none, the studio's vessel having no earthshine), so a station's
+    /// second difference stays under the plan's ΔE 3 (1.5 at the flame's
+    /// core's end).
     func testTrailJointHasNoWidthJump() throws {
-        let w = Self.widths(try render("p4-trail-joint-studio"))
+        let l = try render("p4-trail-joint-studio")
+        let w = Self.widths(l)
         XCTAssertGreaterThan(w.count, 40, "the line followed")
         let tip = w.map(\.centre).max() ?? 0
         let start = try XCTUnwrap(w.firstIndex { $0.centre < 0.3 * tip })
@@ -177,6 +194,35 @@ final class TrailLookTests: XCTestCase {
         print(String(format: "TrailLookTests: p4-trail-joint-studio: %d stations, from %.0f px, widths %@; the largest step %.3f at %.0f px",
                      w.count, w[start].s, w.map { String(format: "%.1f", $0.width) }.joined(separator: " "), jump, at))
         XCTAssertLessThan(jump, 0.1)
+        // The colour along its middle, past the flame's bright core (its
+        // centre under 5 % of the tip's): P2's glow fades smoothly into the
+        // smoke there, so a seam is a step in it, a second difference.
+        func xyz(_ c: (Double, Double, Double)) -> (Double, Double, Double) {
+            (0.4124 * c.0 + 0.3576 * c.1 + 0.1805 * c.2, 0.2126 * c.0 + 0.7152 * c.1 + 0.0722 * c.2,
+             0.0193 * c.0 + 0.1192 * c.1 + 0.9505 * c.2)
+        }
+        let past = try XCTUnwrap(w.firstIndex { $0.centre < 0.05 * tip })
+        let colours = (past..<w.count).map { xyz(l.rgb(w[$0].x, w[$0].y)) }
+        let white = colours.map(\.1).max() ?? 1
+        func lab(_ c: (Double, Double, Double)) -> (Double, Double, Double) {
+            func f(_ t: Double) -> Double { t > 0.008856 ? cbrt(t) : 7.787 * t + 16.0 / 116 }
+            let x = f(c.0 / (0.9505 * white)), y = f(c.1 / white), z = f(c.2 / (1.089 * white))
+            return (116 * y - 16, 500 * (x - y), 200 * (y - z))
+        }
+        let labs = colours.map(lab)
+        let averaged = (1..<(labs.count - 1)).map { i in
+            ((labs[i - 1].0 + labs[i].0 + labs[i + 1].0) / 3, (labs[i - 1].1 + labs[i].1 + labs[i + 1].1) / 3,
+             (labs[i - 1].2 + labs[i].2 + labs[i + 1].2) / 3)
+        }
+        var step = 0.0, stepAt = 0.0
+        for i in 1..<(averaged.count - 1) {
+            let a = averaged[i - 1], b = averaged[i], c = averaged[i + 1]
+            let d = (pow(a.0 - 2 * b.0 + c.0, 2) + pow(a.1 - 2 * b.1 + c.1, 2) + pow(a.2 - 2 * b.2 + c.2, 2)).squareRoot()
+            if d > step { (step, stepAt) = (d, w[past + 1 + i].s) }
+        }
+        print(String(format: "TrailLookTests: p4-trail-joint-studio: from %.0f px its colour steps by at most ΔE %.2f (a second difference, at %.0f px)",
+                     w[past].s, step, stepAt))
+        XCTAssertLessThan(step, 3)
     }
 
 }
