@@ -86,26 +86,29 @@ public enum MoistAir {
 
 // MARK: - The launch day's humidity
 
-/// The water vapour in the air round the pad (look round 2, decision 6),
-/// until a measured dew-point profile for 16 July 1969 is chosen (IGRA v2
-/// station 74794 has soundings for 1950-2026; FER-506's Appendix A gives
-/// dew points at the surface only: Franz decides on data):
+/// The water vapour in the air round the pad (look round 2, decisions 6
+/// and 11):
 /// - **The surface** is the launch's own observation: NASA TM X-64796
 ///   Table 1, AS-506's row (seq. 145, 13:32 UT, LC-39A): 10.203 N/cm²,
 ///   29.4 °C, 73 % relative humidity (tools/data/tmx64796_table1_saturn.csv,
 ///   M as the row is graded): a mixing ratio of 18.8 g/kg, dew point
 ///   24.0 °C. Lifted, that air saturates at about 0.7 km, the base FER-506
 ///   (Appendix A) gives the launch's 1/10 cumulus.
-/// - **Aloft** it is July's at Cape Canaveral: the 1983 Range Reference
-///   Atmosphere's means for station 74794 over 1957-1979, its 12-18Z window
-///   (Apollo 11's 13:32 UT within it), Table II-7's temperature and Table
-///   III-7's vapour pressure every kilometre (NASA, NTRS 19830021664, H for
-///   the tables, L for the day): the relative humidity of the means, 72 %
-///   at 1 km, 65 % at 2 km, 58 % at 3 km. The 5 km vapour pressure's digit
-///   is blurred in the scan and is left out (4 to 6 km interpolated).
-/// - **Between** the relative humidity is linear in height; above 6 km
-///   it holds 6 km's. The sounding (`AirProfile`) gives the temperature
-///   and pressure everywhere.
+/// - **Aloft** it is the day's: the Cape Kennedy radiosonde of 16 July 1969,
+///   14 UTC, 28 minutes after the launch, the nearest of the day's four (00,
+///   06, 14 and 20 UTC), from NOAA's IGRA v2 (station USM00074794, H:
+///   tools/data/igra2_usm00074794_1969071614.csv, `tools/extract_igra_sounding.py`).
+///   Its mandatory levels only: 73 % at 1000 hPa (177 m), 66 % at 850 hPa
+///   (1.6 km) and 33 % at 500 hPa (5.9 km); 700 hPa's is missing, so 1.6 to
+///   5.9 km is interpolated (L). Its surface, 29.8 °C and 73 % at 1020 hPa,
+///   agrees with TM X-64796's. The levels' geopotential heights above the
+///   station's 3 m stand for heights above the deck.
+/// - **Between** the relative humidity is linear in height; above 500 hPa
+///   it holds 500 hPa's (the cloud stops well below; 1969's sondes read
+///   humidity poorly in the cold above). The sounding (`AirProfile`) gives
+///   the temperature and pressure everywhere.
+/// - The 1983 Range Reference Atmosphere's July means (`rraJuly`), which
+///   stood in for the day before it was fetched, are kept for comparison.
 public struct LaunchHumidity: Equatable {
     /// The surface observation: K, 0-1, Pa.
     public var temperature: Double
@@ -116,7 +119,7 @@ public struct LaunchHumidity: Equatable {
     public var aloft: [(height: Double, humidity: Double)]
 
     public init(temperature: Double, relativeHumidity: Double, pressure: Double,
-                aloft: [(height: Double, humidity: Double)] = LaunchHumidity.julyAloft) {
+                aloft: [(height: Double, humidity: Double)] = LaunchHumidity.soundingAloft) {
         self.temperature = temperature
         self.relativeHumidity = relativeHumidity
         self.pressure = pressure
@@ -128,9 +131,27 @@ public struct LaunchHumidity: Equatable {
             && a.aloft.map(\.height) == b.aloft.map(\.height) && a.aloft.map(\.humidity) == b.aloft.map(\.humidity)
     }
 
+    /// The Cape Kennedy sounding of 16 July 1969, 14 UTC (IGRA v2,
+    /// USM00074794), its levels to 500 hPa: pressure (Pa), geopotential
+    /// height (m above sea level), temperature (°C) and relative humidity
+    /// (%, nil where missing).
+    public static let sounding14Z: [(pressure: Double, height: Double, temperature: Double, humidity: Double?)] = [
+        (102_000, 3, 29.8, 73), (100_000, 177, 27.7, 73), (85_000, 1_600, 18.4, 66), (70_000, 3_234, 8.1, nil),
+        (50_000, 5_925, -8.6, 33),
+    ]
+    /// The station's height above sea level, m.
+    public static let soundingStation = 3.0
+    /// Its levels above the surface with a humidity, as heights above the
+    /// deck (above the station) and 0-1.
+    public static let soundingAloft: [(height: Double, humidity: Double)] = sounding14Z.dropFirst().compactMap {
+        guard let h = $0.humidity else { return nil }
+        return ($0.height - soundingStation, h / 100)
+    }
+
     /// The 1983 Cape Canaveral RRA's July means (12-18Z, 1957-1979): height
     /// (km), temperature (K, Table II-7) and vapour pressure (hPa, Table
-    /// III-7).
+    /// III-7; NASA, NTRS 19830021664, H for the tables, L for the day; the 5
+    /// km vapour pressure's digit is blurred in the scan and is left out).
     public static let rraJuly: [(height: Double, temperature: Double, vapourPressure: Double)] = [
         (1, 293.86, 17.705), (2, 287.88, 10.911), (3, 282.22, 6.630), (4, 276.50, 4.133), (6, 265.10, 1.519),
     ]
@@ -139,8 +160,11 @@ public struct LaunchHumidity: Equatable {
         ($0.height * 1_000, $0.vapourPressure * 100 / MoistAir.saturationPressure($0.temperature))
     }
 
-    /// AS-506's launch (TM X-64796), July's aloft (the RRA).
+    /// AS-506's launch (TM X-64796), the day's sounding aloft (IGRA v2).
     public static let as506 = LaunchHumidity(temperature: 273.15 + 29.4, relativeHumidity: 0.73, pressure: 102_030)
+    /// The same surface with July's means aloft (the RRA), for comparison.
+    public static let as506July = LaunchHumidity(temperature: 273.15 + 29.4, relativeHumidity: 0.73, pressure: 102_030,
+                                                 aloft: julyAloft)
 
     /// The surface air's vapour pressure (Pa) and mixing ratio (kg/kg of dry air).
     public var vapourPressure: Double { relativeHumidity * MoistAir.saturationPressure(temperature) }

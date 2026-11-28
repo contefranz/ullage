@@ -387,10 +387,12 @@ final class GroundCloudFieldTests: XCTestCase {
     // AS-506 (its Table 1, tools/data/tmx64796_table1_saturn.csv): 29.4 °C
     // and 73 % at 10.203 N/cm², a mixing ratio of 18.8 g/kg and a dew point
     // of 24.0 °C. Lifted, it saturates at about 0.7 km: the base FER-506's
-    // Appendix A gives the launch's 1/10 cumulus. Aloft it is the 1983 Cape
-    // RRA's July means (12-18Z): 72.4 % at 1 km, 65.1 % at 2 km, 57.5 % at
-    // 3 km (the relative humidity of its mean temperature and vapour pressure).
-    func testHumidityIsTMX64796sAndTheRRAs() throws {
+    // Appendix A gives the launch's 1/10 cumulus. Aloft it is the day's Cape
+    // Kennedy sounding, 14 UTC (IGRA v2, tools/data/igra2_usm00074794_1969071614.csv):
+    // 73 % at 1000 hPa, 66 % at 850 hPa, 33 % at 500 hPa, 700 hPa's missing
+    // and interpolated; the 1983 Cape RRA's July means (72.4 % at 1 km, 65.1 %
+    // at 2 km, 57.5 % at 3 km) are kept for comparison.
+    func testHumidityIsTMX64796sAndTheDaysSounding() throws {
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("tools/data/tmx64796_table1_saturn.csv")
         let text = try String(contentsOf: url, encoding: .utf8)
@@ -410,11 +412,32 @@ final class GroundCloudFieldTests: XCTestCase {
         XCTAssertEqual(lo - 273.15, 24.05, accuracy: 0.05)
         let base = h.condensationLevel(Self.air, surfaceHeight: Self.deck)
         XCTAssertEqual(base, 700, accuracy: 100, "FER-506: the cumulus's base at 0.7 km")
-        // Aloft: the RRA's means, and the field's air.
-        for (z, rh) in [(1_000.0, 0.724), (2_000, 0.651), (3_000, 0.575)] {
-            XCTAssertEqual(h.relativeHumidity(height: z), rh, accuracy: 0.001, "\(z) m")
+        // Aloft: the sounding as the CSV holds it, every level to 500 hPa.
+        let sounding = try String(contentsOf: url.deletingLastPathComponent()
+            .appendingPathComponent("igra2_usm00074794_1969071614.csv"), encoding: .utf8)
+        let levels = sounding.split(separator: "\n").filter { !$0.hasPrefix("#") && !$0.hasPrefix("type") }
+            .map { $0.split(separator: ",", omittingEmptySubsequences: false).map(String.init) }
+        XCTAssertEqual(levels.count, 17)
+        for (level, row) in zip(LaunchHumidity.sounding14Z, levels) {
+            XCTAssertEqual(level.pressure, Double(row[1])!)
+            XCTAssertEqual(level.height, Double(row[3])!)
+            XCTAssertEqual(level.temperature, Double(row[5])!)
+            XCTAssertEqual(level.humidity, Double(row[7]))
         }
-        XCTAssertEqual(h.relativeHumidity(height: 500), 0.5 * (0.73 + h.relativeHumidity(height: 1_000)), accuracy: 1e-12)
+        XCTAssertEqual(LaunchHumidity.sounding14Z.last!.pressure, 50_000)
+        // Its surface agrees with TM X-64796's.
+        XCTAssertEqual(LaunchHumidity.sounding14Z[0].humidity! / 100, h.relativeHumidity, accuracy: 1e-9)
+        XCTAssertEqual(LaunchHumidity.sounding14Z[0].temperature + 273.15, h.temperature, accuracy: 0.5)
+        for (z, rh) in [(174.0, 0.73), (1_597, 0.66), (5_922, 0.33), (9_000, 0.33)] {
+            XCTAssertEqual(h.relativeHumidity(height: z), rh, accuracy: 1e-12, "\(z) m")
+        }
+        // 700 hPa's is missing: linear from 850 to 500 hPa.
+        XCTAssertEqual(h.relativeHumidity(height: 3_231), 0.66 + (0.33 - 0.66) * (3_231 - 1_597) / (5_922 - 1_597.0),
+                       accuracy: 1e-12)
+        // The RRA's July means, kept for comparison.
+        for (z, rh) in [(1_000.0, 0.724), (2_000, 0.651), (3_000, 0.575)] {
+            XCTAssertEqual(LaunchHumidity.as506July.relativeHumidity(height: z), rh, accuracy: 0.001, "\(z) m")
+        }
         let f = Self.field(Self.cloud(to: -5), at: -5)
         for z in [0.0, 1_000, 2_000] {
             let a = f.ambient(height: z)
@@ -422,8 +445,10 @@ final class GroundCloudFieldTests: XCTestCase {
                 / MoistAir.saturationPressure(a.temperature)
             XCTAssertEqual(rh, h.relativeHumidity(height: z), accuracy: 1e-6, "\(z) m")
         }
-        print(String(format: "the surface air's condensation level %.0f m; RH 1 km %.1f %%, 2 km %.1f %%", base,
-                     100 * h.relativeHumidity(height: 1_000), 100 * h.relativeHumidity(height: 2_000)))
+        print(String(format: "the surface air's condensation level %.0f m; RH 1 km %.1f %% (July's %.1f %%), 2 km %.1f %% (%.1f %%), 3 km %.1f %% (%.1f %%)",
+                     base, 100 * h.relativeHumidity(height: 1_000), 100 * LaunchHumidity.as506July.relativeHumidity(height: 1_000),
+                     100 * h.relativeHumidity(height: 2_000), 100 * LaunchHumidity.as506July.relativeHumidity(height: 2_000),
+                     100 * h.relativeHumidity(height: 3_000), 100 * LaunchHumidity.as506July.relativeHumidity(height: 3_000)))
     }
 
     // The field at a few moments of AS-506's launch, printed.

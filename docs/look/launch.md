@@ -321,21 +321,26 @@ L(T) q_c (`MoistAir.adjust`). Saturation over water is Wagner and Pruss's
 (IAPWS-95 within 0.01 %, H), Murphy and Koop's below the triple point. This
 replaces P4's "all of the water condensed" (L).
 
-**Humidity** (`LaunchHumidity`, decision 6).
+**Humidity** (`LaunchHumidity`, decisions 6 and 11).
 - At the surface, TM X-64796's observation for AS-506 (Table 1, seq. 145):
   29.4 °C and 73 % at 10.203 N/cm². That gives 18.8 g/kg and a dew point of
   24.0 °C (M). Lifted, this air saturates at 0.65 km. That matches the
   launch's 1/10 cumulus, whose base FER-506's Appendix A gives at 0.7 km.
-- Aloft, July's means at Cape Canaveral: the 1983 Range Reference
-  Atmosphere for station 74794, 1957-1979, its 12-18Z window (Apollo 11's
-  13:32 UT is inside it), Tables II-7 and III-7. The relative humidity of
-  its means is 72.4 % at 1 km, 65.1 % at 2 km and 57.5 % at 3 km. The 5 km
-  vapour pressure's digit is blurred in the scan, so 5 km is left out.
-- Between those, the humidity is linear in height.
+- Aloft, the day's own sounding: the Cape Kennedy radiosonde of 16 July
+  1969 at 14 UTC, 28 minutes after the launch and the nearest of the day's
+  four, from NOAA's IGRA v2 (station USM00074794, H;
+  `tools/data/igra2_usm00074794_1969071614.csv`, `tools/extract_igra_sounding.py`,
+  its source and checksum in `tools/data/README.md`). It holds the mandatory
+  levels only: 73 % at 1000 hPa (177 m), 66 % at 850 hPa (1.6 km) and 33 %
+  at 500 hPa (5.9 km). 700 hPa's humidity is missing, so 1.6 to 5.9 km is
+  interpolated (L). Its surface, 29.8 °C and 73 % at 1020 hPa, agrees with
+  TM X-64796's.
+- Between those, the humidity is linear in height; above 500 hPa it holds.
 
-This is a climatology, not the day's profile. Fetching IGRA v2 station
-74794's sounding for 16 July 1969 is a data decision for Franz. FER-506
-gives dew points at the surface only.
+The sounding is a little drier aloft than July's means at Cape Canaveral
+(the 1983 Range Reference Atmosphere, which stood in before it was
+fetched): 68.9 % at 1 km against 72.4 %, 62.9 % at 2 km against 65.1 %,
+55.3 % at 3 km against 57.5 %.
 
 **The look: grey near the pad, condensing aloft.** The model boils all of
 the deluge's water that the exhaust's heat can boil, and that heat is about
@@ -343,8 +348,10 @@ ten times what the water can take. So the mixture is far from saturation:
 about 55-100 K above the air at T+10 s, 15-50 K at T+30 s and 7-12 K at
 T+60 s.
 
-With July's humidity aloft, the clouds hold no condensate for the first
-five minutes; the first appears at a trench cloud's top at about 2.5 km
+With the day's humidity aloft, the clouds hold no condensate for the first
+five minutes: a chord through a cloud first reaches a condensate depth of 1
+at T+300 s, at 2.06 km (with July's means, at T+270 s and 2.0 km). The
+trench jets' steam is white from T+20 s either way
 (`testCondensateIsTheSaturationAdjustments`). They show their soot: at
 P2's 0.072 %, an optical depth of about 15 through a trench cloud at
 T+5-10 s and a few at T+30 s, a grey smoke.
