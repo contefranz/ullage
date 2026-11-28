@@ -21,6 +21,10 @@ import OrbitScene
 @MainActor
 final class TrailCostTests: XCTestCase {
     static let frames: [(name: String, advance: [String], camera: SnapshotSpec.CameraSpec?)] = [
+        // The ledger's ML-base frames (its binding one is T+4.9-7 s).
+        ("pad-base t+4", ["met:4"], SnapshotSpec.CameraSpec(yaw: 149, pitch: -2, distance: 62, fov: 62)),
+        ("pad-base t+6", ["met:6"], SnapshotSpec.CameraSpec(yaw: 149, pitch: -2, distance: 62, fov: 62)),
+        ("pad-base t+8", ["met:8"], SnapshotSpec.CameraSpec(yaw: 149, pitch: -2, distance: 62, fov: 62)),
         ("p4-trail-chase t+75", ["met:75"], nil),
         ("max-q t+80", ["met:80"], SnapshotSpec.CameraSpec(yaw: 170, pitch: -35, distance: 300, fov: 60)),
         ("max-q t+120", ["met:120"], SnapshotSpec.CameraSpec(yaw: 170, pitch: -35, distance: 300, fov: 60)),
