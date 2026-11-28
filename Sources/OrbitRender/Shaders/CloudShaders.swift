@@ -50,7 +50,7 @@ struct CloudUniforms {
     float4 detailOrigin2;
     float4 extinction;        // x: low, y: mid, z: cirrus in-cloud extinction (1/m), w: density scale
     float4 layers;            // x: mid base, y: mid top, z: cirrus base, w: cirrus top (m)
-    float4 march;             // x: steps, y: unused, z: light distance (m), w: near reach (m)
+    float4 march;             // x: steps, y: the longest step through a layer's clear air (m), z: light distance (m), w: near reach (m)
     float4 mie;               // x: g HG, y: g Draine, z: Draine alpha, w: Draine weight
     float4 lighting;          // x: two-stream backscatter b, y: least Sun cosine, z: detail, w: cirrus g
     float4 regime;            // x: near weight, y: orbit, z: far, w: in-cloud density factor for the far layer
@@ -1366,7 +1366,7 @@ inline CloudResult cloud_march(float3 d, float t0, float t1, bool near, float ji
             // bisects from there), then a jittered fraction of the step that
             // follows there.
             clear = landed && skip >= empty ? tm + land : tm;
-            tm += land + jitter * min(emptyThere, max(into / 12.0 / max(abs(muUp), 0.05), 1.0));
+            tm += land + jitter * min(min(emptyThere, u.march.y), max(into / 12.0 / max(abs(muUp), 0.05), 1.0));
             continue;
         }
         if (firstHeight < 0.0) {
@@ -1380,7 +1380,11 @@ inline CloudResult cloud_march(float3 d, float t0, float t1, bool near, float ji
         // down, in clear air and in cloud: a lens of altocumulus at low cover
         // is 200-280 m deep, which the orbit march's steps of 0.5-1 km hit or
         // missed by their jitter.
-        float within = min(empty, max(depth / 12.0 / max(abs(muUp), 0.05), 1.0));
+        // ... and at most half the shape's finest cell along the ray (u.march.y),
+        // the clouds' own scale: with the near field's step growing with
+        // the distance, slant rays through a layer 20-30 km off stepped over
+        // cumulus 1-2 km across.
+        float within = min(min(empty, u.march.y), max(depth / 12.0 / max(abs(muUp), 0.05), 1.0));
         if (c.sigma <= 0.0) {
             inCloud = false;
             clear = tm;

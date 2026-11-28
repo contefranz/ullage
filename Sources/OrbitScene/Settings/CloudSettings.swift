@@ -25,11 +25,21 @@ public struct CloudSettings: Codable, Equatable {
     /// Force a regime, for look-dev: "auto", "march" or "far".
     public var regime = "auto"
     /// The march's steps through clear air, and its light march's reach (m;
-    /// its samples are CloudLighting's). 32 since LR2 (48 before): each
-    /// ray's samples are jittered through its skips and the history averages
-    /// a texel's marches, so a coarser step leaves noise the history takes
-    /// out rather than a lattice it cannot.
-    public var steps = 32
+    /// its samples are CloudLighting's). 48: LR2's plan had 32, which cost
+    /// nothing less at the pad and drew small cumulus 25 km off too faint
+    /// (their rays stepped over them; `CloudTemporalRenderTests.
+    /// testDistantCumulusHoldsAtTheStep`). It saves 1.6 ms on fresh frames
+    /// (10× warp, resets) only.
+    public var steps = 48
+    /// The longest step through a layer's clear air, m: half the shape
+    /// volume's finest Worley cell (16 cells across its 16,384 m period),
+    /// so the march samples the clouds' own scale at its Nyquist rate. The
+    /// near field's step grows with the distance (2 t / steps, a kilometre
+    /// 25 km off), and slant rays through a layer there stepped over 1-2 km
+    /// cumulus: 20 % too faint against 1,024 steps at 48 steps, 33 % at 32;
+    /// 7 % at 512 m, 2 % at 256 m (`CloudTemporalRenderTests.
+    /// testDistantCumulusHoldsAtTheStep`).
+    public var layerStep = 512.0
     public var lightDistance = 1_500.0
     /// The near field's reach, m.
     public var nearReach = 150_000.0
@@ -91,7 +101,7 @@ public struct CloudSettings: Codable, Equatable {
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case enabled, weather, seed, lookDev, regime, steps, lightDistance, nearReach, detail, reprojection
+        case enabled, weather, seed, lookDev, regime, steps, layerStep, lightDistance, nearReach, detail, reprojection
         case shadowTexels, densityScale, farDensity, coverageModulation, farFootprint, skip
     }
 
@@ -104,6 +114,7 @@ public struct CloudSettings: Codable, Equatable {
         lookDev = try c.decodeIfPresent(LookDevSlab.self, forKey: .lookDev)
         regime = try c.decodeIfPresent(String.self, forKey: .regime) ?? d.regime
         steps = try c.decodeIfPresent(Int.self, forKey: .steps) ?? d.steps
+        layerStep = try c.decodeIfPresent(Double.self, forKey: .layerStep) ?? d.layerStep
         lightDistance = try c.decodeIfPresent(Double.self, forKey: .lightDistance) ?? d.lightDistance
         nearReach = try c.decodeIfPresent(Double.self, forKey: .nearReach) ?? d.nearReach
         detail = try c.decodeIfPresent(Double.self, forKey: .detail) ?? d.detail

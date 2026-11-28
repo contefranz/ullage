@@ -1046,7 +1046,7 @@ public final class CloudPass: RenderPass, HalfResEffect {
                              Float(s.densityScale))
         u.layers = SIMD4(Float(CloudLayerModel.midBase), Float(CloudLayerModel.midTop), Float(CloudLayerModel.highBase),
                          Float(CloudLayerModel.highBase + Self.cirrusThickness))
-        u.march = SIMD4(Float(max(s.steps, 8)), 0, Float(s.lightDistance), Float(s.nearReach))
+        u.march = SIMD4(Float(max(s.steps, 8)), Float(max(s.layerStep, 1)), Float(s.lightDistance), Float(s.nearReach))
         let lighting = CloudLighting(), mie = lighting.mie
         u.mie = SIMD4(Float(mie.gHG), Float(mie.gDraine), Float(mie.alpha), Float(mie.weightDraine))
         u.lighting = SIMD4(Float(lighting.backscatter), Float(lighting.minimumSunCosine), Float(s.detail),

@@ -182,6 +182,45 @@ final class CloudTemporalRenderTests: XCTestCase {
         XCTAssertLessThan(abs(o.view), 0.01)
     }
 
+    /// Small cumulus about 25 km from the pad are not drawn too faint by the
+    /// march's step through a layer: settled (65 frames), the opacity of
+    /// the texels whose clouds lie 20-30 km off is within 10 % of a
+    /// 1,024-step render's, settled alike. The near field's clear-air step
+    /// grows with the distance (2 t / steps, about 1.0 km there at 48
+    /// steps, 1.6 km at the plan's 32), and jittered rays stepped over 1-2 km
+    /// clouds: 20 % too faint at 48, 33 % at 32. The layer's step is now at
+    /// most half the shape's finest cell (`CloudSettings.layerStep`, 512 m):
+    /// 7 % (2 % at 256 m), at 32 steps or 48 alike (the ratios printed).
+    func testDistantCumulusHoldsAtTheStep() throws {
+        let shot = Self.cumulusShot(pitch: -6, fov: 16)
+        func settled(_ steps: Int) throws -> (opacity: [Double], depth: [Double]) {
+            var s = shot
+            s.settings.cloud.steps = steps
+            let (c, _) = try still(s, frames: 65)
+            return (try XCTUnwrap(c.values(.cloudLayer)).texels.map { $0[3] },
+                    try XCTUnwrap(c.values(.cloudDepth)).texels.map { $0[1] })
+        }
+        func settled(_ steps: Int, layerStep: Double) throws -> [Double] {
+            var s = shot
+            s.settings.cloud.steps = steps
+            s.settings.cloud.layerStep = layerStep
+            let (c, _) = try still(s, frames: 65)
+            return try XCTUnwrap(c.values(.cloudLayer)).texels.map { $0[3] }
+        }
+        let fine = try settled(1024), steps = try settled(CloudSettings().steps), plan = try settled(32)
+        let uncapped = try settled(CloudSettings().steps, layerStep: 1e9), uncapped32 = try settled(32, layerStep: 1e9)
+        let pick = fine.depth.indices.filter {
+            fine.depth[$0] >= log2(20_000.0) && fine.depth[$0] <= log2(30_000.0) && fine.opacity[$0] > 0.02
+        }
+        func mean(_ v: [Double]) -> Double { pick.reduce(0) { $0 + v[$1] } / Double(max(pick.count, 1)) }
+        let f = mean(fine.opacity)
+        print(String(format: "DISTANT %d texels 20-30 km off, against 1,024 steps (%.4f): %d steps %.3f, 32 %.3f; " +
+                     "uncapped %.3f and %.3f", pick.count, f, CloudSettings().steps, mean(steps.opacity) / f,
+                     mean(plan.opacity) / f, mean(uncapped) / f, mean(uncapped32) / f))
+        XCTAssertGreaterThan(pick.count, 200, "cumulus 20-30 km off in view")
+        XCTAssertEqual(mean(steps.opacity) / f, 1, accuracy: 0.1)
+    }
+
     /// The edge spread of a cloud layer's opacity: the texels part covered
     /// (0.1-0.9) over those mostly covered, a measure of the edges' width.
     static func edgeSpread(_ texels: [[Double]]) -> Double {

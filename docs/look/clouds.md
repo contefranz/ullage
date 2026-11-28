@@ -28,9 +28,8 @@ docs/m16/design-earth-moon.md, clouds; plan: docs/m16/plan.md, C2.
   the `.cloudShadow` header for other tracks), `Clouds/CloudNoise.swift` (the
   volumes and the slab LUT on the GPU, and `CloudAir`: A1's tables as A2
   shares them).
-- **Settings**: `CloudSettings` (`RenderSettings.cloud`; `steps` 32
-  since LR2, `lookDev.field` a look-dev weather sample of the noise's
-  clouds, calm): `weather`
+- **Settings**: `CloudSettings` (`RenderSettings.cloud`; `lookDev.field`
+  a look-dev weather sample of the noise's clouds, calm): `weather`
   ("auto" or "historic", "random", a mission, "climatology", "clear") and
   `seed`. The app's Weather menu chooses historic or random and draws a new
   seed (New Weather); every scenario start draws one too, logged as
@@ -354,7 +353,18 @@ march and the resolve mirror:
   composite dropped such texels, dark dots along every edge, one marched
   texel in four. Its mean depth weighs the new sample's and the history's
   by their opacity, so the reprojection follows the clouds the texel holds.
-- **Steps**: 32 through clear air (48 before). Reprojection is off only at
+- **Steps**: 48 through clear air, as before (the plan's 32, a deviation
+  approved 2026-11-28, `docs/m16/look-round-2.md` §3): 32 saved nothing at
+  the pad, about 0.2 ms in the ascent and 1.6 ms on fresh frames (10× warp,
+  resets), and drew small cumulus 25 km from the pad too faint, jittered
+  rays stepping over them. Through a layer's clear air a step is now at
+  most `layerStep`, 512 m, half the shape volume's finest Worley cell (16
+  across its 16,384 m period): the near field's step grows with the
+  distance (2 t / steps, a kilometre 25 km off at 48), and the clouds there
+  came out 20 % too faint against 1,024 steps at 48 steps and 33 % at 32;
+  7 % with the cap at either (2 % at 256 m;
+  `CloudTemporalRenderTests.testDistantCumulusHoldsAtTheStep`). The bias
+  was main's too. Reprojection is off only at
   10× warp and after a reset (`CloudReprojection`).
 
 ## Lighting
@@ -420,12 +430,15 @@ a = b = c = 0.5 a deck of τ 90 had a plane albedo of 0.09 against 0.18 for
 | The cirrus's noise coordinate as the camera moves 400 km; the shadow map's lattice across 20 km | whole periods; whole texels |
 | LR2, CPU: the checkerboard's rules on a field with a sharp edge, 64 frames; the edge's texels against their footprints | 0.046 (a point sample 0.217; the box at γ = 1 or of fresh samples 0.10-0.11) |
 | LR2, CPU: Catmull-Rom's five taps against its sixteen; the detail a march leaves in steady motion | within 1 %; 0.9 or more at any offset |
-| LR2, GPU: no altitude lattice: a 60 m deck from under it, the phase of each ray's first sample over the march's 5 m steps | resultant 0.05 over 10,720 rays (0.86 landed without the jitter) |
-| LR2, GPU: a settled frame (64 frames) of a look-dev cumulus field against the mean of 256 jitters, over 8 × 8 texels; over the view | radiance 1.6 %, opacity 1.0 %; −0.9 %, −0.2 % (a texel alone 6.6 % and 4.5 %, its samples' noise) |
+| LR2, GPU: no altitude lattice: a 60 m deck from under it, the phase of each ray's first sample over the march's 5 m steps | resultant 0.04 over 10,720 rays (0.86 landed without the jitter) |
+| LR2, GPU: a settled frame (64 frames) of a look-dev cumulus field against the mean of 256 jitters, over 8 × 8 texels; over the view | radiance 1.1 %, opacity 0.5 %; −0.8 %, −0.2 % (a texel alone 3.9 % and 2.1 %, its samples' noise) |
 | LR2, GPU: a flown chase (T+60 s, 30°/s): frames reprojected; texels keeping their history; edges kept against the instant's mean over 128 fresh jitters; opacity | 60 of 60; 94.7 % or more; 0.95 (0.77 before the reads took from the count); within 0.1 % |
-| LR2, GPU: the cover drawn from LEO against the climatology's; against ERA5's (Apollo 11, when its field is there) | 0.324 against 0.337; 0.398 against 0.405 |
-| LR2, GPU: the march's slab settled against the far LUT | the worst texel 4 % (a fresh frame at 48 steps 7 %), the means 0.7 % |
+| LR2, GPU: the cover drawn from LEO against the climatology's; against ERA5's (Apollo 11, when its field is there) | 0.325 against 0.337; 0.397 against 0.405 |
+| LR2, GPU: the march's slab settled against the far LUT | the worst texel 3 % (a fresh frame 7 %), the means 0.6 % |
+| LR2, GPU: the pad's horizon 0.3-1.5° up, the march against C2's converged field, 1/10 and 3/10 | 0.78 against 0.79; 0.98 against 0.99 (before less: kilometre steps out there) |
 | LR2, GPU: the look-dev weather sample under the settings' weathers | the same texels (calm winds) |
+| LR2, GPU: cumulus 20-30 km from the pad, settled, against 1,024 steps | 0.93 (uncapped: 0.80 at 48 steps, 0.67 at 32) |
+| LR2, GPU: the variance box at the edges of an odd target (81 × 49) from orbit, the march's targets poisoned where it does not march | the same texels (125 edge texels boxed) |
 
 ## Cost
 
