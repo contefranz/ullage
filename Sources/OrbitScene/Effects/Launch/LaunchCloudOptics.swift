@@ -73,6 +73,19 @@ public enum LaunchCloudOptics {
         }
     }
 
+    /// A puff's optics from what it carries (sprite v2's, `GaussianSprite`):
+    /// its extinction cross-section, m², of `condensate` kg on droplets,
+    /// `soot` kg and `spray`, the deluge's drops' own cross-section, m²
+    /// (`SprayDrops`), and the share of it that scatters. A puff's spray
+    /// scatters with the droplets' phase (L: the spray's asymmetry 0.87, the
+    /// droplets' 0.85; the medium's own phase keeps them apart).
+    public static func puff(condensate: Double, soot: Double, spray: Double = 0)
+        -> (crossSection: Double, dropletShare: Double) {
+        let drops = dropletExtinction * max(condensate, 0) + max(spray, 0), dark = sootExtinction * max(soot, 0)
+        let k = drops + dark
+        return (k, k > 0 ? drops / k : 0)
+    }
+
     /// The medium's optics at a point: extinction (1/m), single-scattering
     /// albedo, the asymmetry its diffuse streams scatter with, and the
     /// droplets' and the spray's shares of the scattering (the rest is
@@ -127,41 +140,21 @@ public enum LaunchCloudOptics {
 
     // MARK: Multiple scattering: the two-stream
 
-    /// The two-stream slab of optical depth τ, single-scattering albedo ω
-    /// and asymmetry g: the diffuse fluxes F↓, F↑ obey
-    ///   dF↓/dτ = −γ1 F↓ + γ2 F↑,  dF↑/dτ = γ1 F↑ − γ2 F↓,
-    /// γ1 = 1 − ω(1 − b), γ2 = ω b, b = (1 − g)/2 the backscattered fraction:
-    /// C2's slab (Bohren 1987; `CloudLighting.streams`) with absorption
-    /// added. With F↓ = 1 entering the top and nothing entering the bottom,
-    /// at depth t (x = τ − t below it):
-    ///   F↓ = (cosh kx + γ1 x sinhc kx) / D,  F↑ = γ2 x sinhc kx / D,
-    ///   D = cosh kτ + γ1 τ sinhc kτ,  k = √(γ1² − γ2²),
-    /// sinhc z = sinh z / z. At ω = 1, k = 0 and they are C2's
-    /// 1 − bt/(1 + bτ) and b(τ − t)/(1 + bτ) (`LaunchCloudOpticsTests`).
+    /// The two-stream of a column of optical depth τ, single-scattering
+    /// albedo ω and asymmetry g, lit by a beam entering its top face-on:
+    /// LR5's shared smoke scattering (`SmokeScattering.streams`, Meador and
+    /// Weaver with the diffusivity 5/3 on absorption), the total F↓ (the
+    /// direct beam's e^(−t) in it) and F↑ at depth t. At ω = 1 it is C2's
+    /// slab (Bohren 1987; `CloudLighting.streams`), 1 − bt/(1 + bτ) and
+    /// b(τ − t)/(1 + bτ) (`LaunchCloudOpticsTests`).
     public static func streams(depth t: Double, column tau: Double, albedo omega: Double,
                                asymmetry g: Double) -> (down: Double, up: Double) {
-        let b = (1 - g) / 2, tau = max(tau, 0), t = min(max(t, 0), tau)
-        let g1 = 1 - omega * (1 - b), g2 = omega * b
-        let k = max(g1 * g1 - g2 * g2, 0).squareRoot()
-        let x = tau - t
-        guard k * tau > 30 else {
-            let d = cosh(k * tau) + g1 * tau * sinhc(k * tau)
-            return ((cosh(k * x) + g1 * x * sinhc(k * x)) / d, g2 * x * sinhc(k * x) / d)
-        }
-        // Thick and absorbing: the same over 2 e^(kτ), which would overflow.
-        let e1 = exp(k * (x - tau)), e2 = exp(-k * (x + tau)), e3 = exp(-2 * k * tau)
-        let d = 1 + e3 + g1 * (1 - e3) / k
-        return ((e1 + e2 + g1 * (e1 - e2) / k) / d, g2 * (e1 - e2) / k / d)
+        SmokeScattering.streams(depth: t, column: tau, albedo: omega, asymmetry: g)
     }
 
-    /// sinh z / z, its series near 0.
-    static func sinhc(_ z: Double) -> Double {
-        let a = abs(z)
-        return a > 1e-4 ? sinh(a) / a : 1 + z * z / 6
-    }
-
-    /// The slab's reflectance and transmittance (diffuse, per unit flux
-    /// entering its top): F↑ at its top, F↓ at its bottom.
+    /// The slab's reflectance and transmittance (per unit flux of the beam
+    /// entering its top): F↑ at its top, F↓ at its bottom (the direct beam's
+    /// e^(−τ) in it).
     public static func slab(column tau: Double, albedo omega: Double, asymmetry g: Double)
         -> (reflectance: Double, transmittance: Double) {
         (streams(depth: 0, column: tau, albedo: omega, asymmetry: g).up,

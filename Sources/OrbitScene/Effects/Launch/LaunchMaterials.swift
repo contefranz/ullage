@@ -22,6 +22,24 @@ public enum LaunchMaterials {
         m.dragCoefficient = 8.0 / 3.0 * share * alpha
     }
 
+    /// The pad cloud's puffs are Gaussian sprites (sprite v2, look round 2's
+    /// A0) whose optical depth is what each carries (`LaunchEffects`' requests
+    /// give their soot's and condensate's cross-section and the droplets'
+    /// share of it): the material is their soot's, the medium's albedo
+    /// (P2's 0.25, `LaunchCloudOptics.sootAlbedo`, warm-tinted, L) and
+    /// asymmetry, their droplets the medium's (albedo 1, C2's asymmetry).
+    static func carries(_ m: inout ParticleMaterial) {
+        m.sprite = .gaussian
+        m.albedo = sootColour
+        m.phaseG = LaunchCloudOptics.sootAsymmetry
+        m.dropletAlbedo = 1
+        m.dropletPhaseG = LaunchCloudOptics.dropletAsymmetry
+    }
+    public static var sootColour: ParticleColor {
+        let a = LaunchCloudOptics.sootAlbedo
+        return ParticleColor(a * 1.07, a, a * 0.93)
+    }
+
     /// The exhaust out of the flame trench and across the deck: kerosene
     /// combustion products and the deluge's steam mixed, a warm grey with a
     /// little of the soot's brown (L), hot from the trench's afterburning,
@@ -29,11 +47,10 @@ public enum LaunchMaterials {
     /// half-width (`GroundCloud`, `LaunchEffects.jetEddy`).
     public static var padExhaust: ParticleMaterial {
         var m = ParticleMaterial(name: "p4 pad exhaust", renderClass: .smoke)
-        m.albedo = ParticleColor(0.62, 0.57, 0.51)
         m.emission = ParticleColor(1, 0.5, 0.18) * 4e4
         m.emissionTemperature = 1_400
         m.opticalDepth = jetOpticalDepth
-        m.phaseG = 0.45
+        carries(&m)
         m.fadeIn = 0.02
         m.fadeOut = 0.4
         eddy(&m, share: LaunchEffects.jetEddy, spreading: GroundCloud.jetSpread)
@@ -41,33 +58,23 @@ public enum LaunchMaterials {
         return m
     }
 
-    /// The water and soot a cloud carries, as an extinction cross-section
-    /// (m²): the water condensed (the exhaust's own, 0.34 kg a kilogram with
-    /// its afterburnt hydrogen's, CEA, and the deluge's it boiled, all of it
-    /// condensed: L) on 10 µm droplets (3 Q / (4 ρ r), Q = 2: 150 m²/kg, M
-    /// for the law, L for the size), and the kerosene's soot (0.5 % of the
-    /// exhaust, L) at the medium's extinction, Bond and Bergstrom's 7.5 m²/g
-    /// of absorption at P2's albedo 0.25 (`LaunchCloudOptics`, M).
-    public static let exhaustWater = (GroundCloud.exhaustH2 + GroundCloud.exhaustH2O) * 0.018015
-        / ApolloExhaust.f1.spec.molarMass
-    public static let dropletExtinction = 150.0
-    public static let sootYield = 0.005
-    public static var sootExtinction: Double { LaunchCloudOptics.sootExtinction }
-    public static func cloudExtinction(exhaust: Double, water: Double) -> Double {
-        dropletExtinction * (water + exhaustWater * exhaust) + sootExtinction * sootYield * exhaust
-    }
-
-    /// Optical depths through an eddy's centre at its spawn, from what it
-    /// carries (the soot's and water's extinction, `cloudExtinction`):
-    /// - a trench jet's, out of the exit at full thrust: half the exhaust
-    ///   in the jet's 0.25 √(M/ρ) x of volume a second, across an eddy's
-    ///   diameter: about 150;
-    /// - a cloud eddy's: the water and soot in a cloud of the model's at
-    ///   T+15 s through a fifth of its radius, about 30: optically thick, as
-    ///   steam clouds are (fewer eddies as the cloud thins, `LaunchEffects`);
+    /// What a puff carries, as the medium has it (`LaunchCloudOptics`): its
+    /// soot at the medium's extinction (Bond and Bergstrom's 7.5 m²/g of
+    /// absorption at P2's albedo 0.25: 10 m²/g, M) and the condensate the
+    /// saturation adjustment of its mixture leaves, on 10 µm droplets (150
+    /// m²/kg). `LaunchEffects` gives each request what its puffs carry
+    /// (`LaunchCloudOptics.puff`); these optical depths through an eddy's
+    /// centre at its spawn are the materials' own, for a request that gives
+    /// none (a look-dev burst):
+    /// - a trench jet's, out of the exit at full thrust, hot and dry: its
+    ///   soot (P2's 0.072 % of the exhaust) in the jet's 0.25 √(M/ρ) x of
+    ///   volume a second, across an eddy's diameter: about 10;
+    /// - a cloud eddy's, 30 (L);
     /// - the start smoke's: the gas generator's fuel-rich gas at 887 K, its
-    ///   soot 2 % of it (L), across 3 m: about 190.
-    /// Each falls as (r0 / r)² as the eddy grows (P3).
+    ///   soot 2 % of it (`GroundCloud.smokeSootYield`, L), across 3 m: about
+    ///   190.
+    /// Each falls as (r0 / r)² as the eddy grows (P3), the soot and water
+    /// conserved.
     public static var jetOpticalDepth: Double {
         let s = GroundCloud.Sources(exhaust: LiftoffRise.flow, thrust: LiftoffRise.thrust, trench: 1, deck: 0,
                                     trenchWater: 0, deckWater: 0)
@@ -75,31 +82,22 @@ public enum LaunchMaterials {
         let x = GroundCloud.exitDistance
         let volume = GroundCloud.jetVolume * f.momentum.squareRoot() * x
         let eddy = LaunchEffects.jetEddy * GroundCloud.jetSpread * x
-        return cloudExtinction(exhaust: f.exhaust, water: 0) / volume * 2 * eddy
+        return LaunchCloudOptics.puff(condensate: 0, soot: f.soot).crossSection / volume * 2 * eddy
     }
     public static let cloudOpticalDepth = 30.0
-    public static let generatorSootYield = 0.02
     public static var startSmokeOpticalDepth: Double {
         let gas = 101_325 / (8.314462618 / ApolloExhaust.f1.spec.molarMass * 887)
-        return sootExtinction * generatorSootYield * gas * 2 * LaunchEffects.startSmokeEddy
+        return LaunchCloudOptics.sootExtinction * GroundCloud.smokeSootYield * gas * 2 * LaunchEffects.startSmokeEddy
     }
 
-    /// The ground cloud's eddies (`LaunchEffects.groundCloud`): its water
-    /// and soot, whose single-scattering albedo, water's 1 and soot's 0.25
-    /// weighted by their extinction, is about 0.69 with the trench's water
-    /// (`cloudAlbedo`), a light warm grey; at the air's temperature, for
-    /// they follow the cloud's own rise (`GroundCloud`): eddies of a quarter
-    /// of its radius riding its thermal.
-    public static var cloudAlbedo: Double {
-        let water = dropletExtinction * (exhaustWater + 0.13), soot = sootExtinction * sootYield
-        return (water + LaunchCloudOptics.sootAlbedo * soot) / (water + soot)
-    }
+    /// The ground cloud's eddies (`LaunchEffects.groundCloud`): what their
+    /// lobe holds, its soot and the condensate its mixture leaves, at the
+    /// air's temperature, for they follow the cloud's own rise
+    /// (`GroundCloud`): eddies of a fifth of its radius riding its thermal.
     public static var groundCloud: ParticleMaterial {
         var m = ParticleMaterial(name: "p4 ground cloud", renderClass: .smoke)
-        let a = cloudAlbedo
-        m.albedo = ParticleColor(a * 1.02, a, a * 0.95)
         m.opticalDepth = cloudOpticalDepth
-        m.phaseG = 0.6
+        carries(&m)
         m.fadeIn = 0.15
         m.fadeOut = 0.4
         eddy(&m, share: LaunchEffects.cloudEddy, spreading: GroundCloud.thermalEntrainment)
@@ -108,14 +106,11 @@ public enum LaunchMaterials {
     }
 
     /// The F-1's start: its gas generator's fuel-rich turbine exhaust,
-    /// kerosene soot at 887 K, before the chamber lights: the medium's soot
-    /// albedo (P2's 0.25, `LaunchCloudOptics.sootAlbedo`), warm-tinted.
+    /// kerosene soot at 887 K, before the chamber lights.
     public static var startSmoke: ParticleMaterial {
         var m = ParticleMaterial(name: "p4 start smoke", renderClass: .smoke)
-        let a = LaunchCloudOptics.sootAlbedo
-        m.albedo = ParticleColor(a * 1.07, a, a * 0.93)
         m.opticalDepth = startSmokeOpticalDepth
-        m.phaseG = 0.4
+        carries(&m)
         m.fadeIn = 0.05
         m.fadeOut = 0.45
         m.dragCoefficient = 0.5
@@ -139,6 +134,7 @@ public enum LaunchMaterials {
         m.dragCoefficient = 0.5
         m.isFlash = true
         m.killedAtGround = false
+        m.sprite = .gaussian
         return m
     }
 
@@ -157,6 +153,7 @@ public enum LaunchMaterials {
         m.entrainment = 0.08
         m.spreadRate = 0.3
         m.coolingTime = 6
+        m.sprite = .gaussian
         return m
     }
 

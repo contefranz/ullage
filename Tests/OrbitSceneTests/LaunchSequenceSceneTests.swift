@@ -130,6 +130,47 @@ final class LaunchSequenceSceneTests: XCTestCase {
     // 20 s of flight every request of P4's has its own seed, and the jets'
     // and clouds' counts carry their fractions, so neither the particles nor
     // their noise fall into a period.
+    func testGaussianSpritesFallBackWhileTheExitsPassTheMLBase() throws {
+        // LR4's static fallback on the pad (look round 2, decision 2): the
+        // Gaussian sprites take the Medium tier's variant while the exits are
+        // 17.5-43 m above the deck, where LR0's ledger has the ML-base frame
+        // over 13.0 ms (T+4.9-7 s), fading over about half a second each
+        // side; keyed on the exits' height.
+        let shading = LaunchEffects.gaussianShading(exitHeight:)
+        XCTAssertEqual(shading(PadExhaust.exitHeightOnPad), 1, "on the pad")
+        XCTAssertEqual(shading(13), 1)
+        XCTAssertEqual(shading(15.25), 0.5, accuracy: 1e-12)
+        for h in [17.5, 30, 43] { XCTAssertEqual(shading(h), 0, "\(h) m") }
+        XCTAssertEqual(shading(46.75), 0.5, accuracy: 1e-12)
+        for h in [50.5, 400] { XCTAssertEqual(shading(h), 1, "\(h) m") }
+        // In the live launch, frame by frame at 20 a second.
+        let (sim, camera) = try open()
+        sim.stage(sim.focus!)
+        let run = LaunchEffectsTests.Run(sim, camera)
+        run.frame()
+        var frames: [(range: Double, shading: Double)] = []
+        while sim.terminalCount!.rangeTime(at: sim.time) < 9 {
+            sim.advance(by: 1.0 / 20)
+            run.realTime += 1.0 / 20
+            let out = run.frame()
+            frames.append((sim.terminalCount!.rangeTime(at: sim.time), out.gaussianShading))
+        }
+        func at(_ t: Double) -> Double { frames.min { abs($0.range - t) < abs($1.range - t) }!.shading }
+        XCTAssertEqual(at(3), 1, "the ML base at T+3 s has room")
+        XCTAssertEqual(at(5.5), 0, "at T+5.5 s it has none")
+        XCTAssertEqual(at(8), 1, "T+8 s at High")
+        let medium = frames.filter { $0.shading == 0 }.map(\.range)
+        let fading = frames.filter { $0.shading > 0 && $0.shading < 1 }.map(\.range)
+        print(String(format: "the Gaussian sprites at Medium from T+%.2f to %.2f s, fading over %d frames",
+                     medium.first ?? .nan, medium.last ?? .nan, fading.count))
+        XCTAssertEqual(medium.first ?? 0, 4.9, accuracy: 0.15)
+        XCTAssertEqual(medium.last ?? 0, 7.0, accuracy: 0.15)
+        XCTAssert((8...28).contains(fading.count), "about half a second each side")
+        for (a, b) in zip(frames, frames.dropFirst()) {
+            XCTAssertLessThan(abs(b.shading - a.shading), 0.25, "no pop at T+\(b.range) s")
+        }
+    }
+
     func testEmissionNeverRepeats() throws {
         let (sim, camera) = try open()
         sim.stage(sim.focus!)
@@ -143,9 +184,20 @@ final class LaunchSequenceSceneTests: XCTestCase {
         let requests = run.outputs.flatMap(\.requests)
         XCTAssertGreaterThan(requests.count, 1_000)
         XCTAssertEqual(Set(requests.map(\.seed)).count, requests.count, "one seed per request")
-        print(String(format: "optical depths: jets %.0f, clouds %.0f, start smoke %.0f; cloud albedo %.2f",
+        // Sprite v2: every puff of the pad's carries its optical depth, what
+        // it holds as the medium has it (its soot and condensate's
+        // cross-section, and the droplets' share of it).
+        for name in ["p4 pad exhaust", "p4 ground cloud", "p4 start smoke"] {
+            let made = run.requests(name)
+            XCTAssertFalse(made.isEmpty, name)
+            XCTAssertTrue(made.allSatisfy { $0.crossSection > 0 && (0...1).contains($0.dropletShare) }, name)
+            let shares = made.map(\.dropletShare), sections = made.map(\.crossSection)
+            print(String(format: "%@: cross-sections %.3g-%.3g m², droplets' share up to %.2f", name,
+                         sections.min()!, sections.max()!, shares.max()!))
+        }
+        print(String(format: "the materials' own optical depths: jets %.0f, clouds %.0f, start smoke %.0f",
                      LaunchMaterials.jetOpticalDepth, LaunchMaterials.cloudOpticalDepth,
-                     LaunchMaterials.startSmokeOpticalDepth, LaunchMaterials.cloudAlbedo))
+                     LaunchMaterials.startSmokeOpticalDepth))
     }
 
     // The scenario script's `met:` resumes a count holding short of it, so

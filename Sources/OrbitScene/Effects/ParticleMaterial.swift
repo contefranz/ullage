@@ -23,6 +23,19 @@ public enum ParticleRenderClass: String, Codable, CaseIterable {
     public var index: Int { Self.allCases.firstIndex(of: self)! }
 }
 
+/// How a smoke particle is drawn (look round 2, LR4's A0).
+public enum ParticleSprite: String, Codable, CaseIterable {
+    /// P3's billboard: a (1 − ρ²)² profile, eroded by the volume noise, lit
+    /// through a puffed normal.
+    case billboard
+    /// Sprite v2: an isotropic Gaussian medium (`GaussianSprite`), its
+    /// optical depth from what it carries, its column the closed-form line
+    /// integral, cut exactly by the scene's depth, the volume noise sampled
+    /// in 3-D along the view ray, and lit by `SmokeScattering` with the Sun,
+    /// the sky and the plume lights.
+    case gaussian
+}
+
 /// A chunk's mesh.
 public enum ChunkShape: String, Codable, CaseIterable {
     /// A thin box: `chunkAspect` is its thickness over its width.
@@ -86,10 +99,22 @@ public struct ParticleMaterial: Codable, Equatable {
     public var emissionTemperature = 0.0
     /// Smoke: optical depth through a puff's centre at its spawn radius. It
     /// falls as (r0 / r)² as the puff grows: the soot or water it carries is
-    /// conserved.
+    /// conserved. A Gaussian sprite's request may give its mass instead
+    /// (`EmitRequest.crossSection`).
     public var opticalDepth = 1.0
     /// Henyey-Greenstein asymmetry: 0.7 ice and water, 0.4 smoke.
     public var phaseG = 0.5
+    /// Smoke: how it is drawn.
+    public var sprite = ParticleSprite.billboard
+    /// A Gaussian sprite's droplets, which a request may give it a share of
+    /// its extinction (`EmitRequest.dropletShare`): their single-scattering
+    /// albedo (grey) and asymmetry. `albedo` and `phaseG` are then what the
+    /// rest (its soot) has.
+    public var dropletAlbedo = 1.0
+    public var dropletPhaseG = 0.85
+    /// A Gaussian sprite's density is modulated by the volume noise, 1 +
+    /// 1.3 (n − ½) times this (P3's billboard's depth of modulation at 1; L).
+    public var turbulence = 1.0
     /// The fractions of its lifetime it fades in over and out over.
     public var fadeIn = 0.05
     public var fadeOut = 0.3
@@ -140,7 +165,8 @@ public struct ParticleMaterial: Codable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case name, renderClass, albedo, emission, emissionTemperature, opticalDepth, phaseG, fadeIn, fadeOut
+        case name, renderClass, albedo, emission, emissionTemperature, opticalDepth, phaseG, sprite, dropletAlbedo
+        case dropletPhaseG, turbulence, fadeIn, fadeOut
         case streakTime, chunkShape, chunkAspect, spin, density, dragCoefficient, buoyancy, entrainment
         case spreadRate, coolingTime, sublimates, isFlash, killedAtGround
     }
@@ -155,6 +181,10 @@ public struct ParticleMaterial: Codable, Equatable {
         emissionTemperature = try c.decodeIfPresent(Double.self, forKey: .emissionTemperature) ?? d.emissionTemperature
         opticalDepth = try c.decodeIfPresent(Double.self, forKey: .opticalDepth) ?? d.opticalDepth
         phaseG = try c.decodeIfPresent(Double.self, forKey: .phaseG) ?? d.phaseG
+        sprite = try c.decodeIfPresent(ParticleSprite.self, forKey: .sprite) ?? d.sprite
+        dropletAlbedo = try c.decodeIfPresent(Double.self, forKey: .dropletAlbedo) ?? d.dropletAlbedo
+        dropletPhaseG = try c.decodeIfPresent(Double.self, forKey: .dropletPhaseG) ?? d.dropletPhaseG
+        turbulence = try c.decodeIfPresent(Double.self, forKey: .turbulence) ?? d.turbulence
         fadeIn = try c.decodeIfPresent(Double.self, forKey: .fadeIn) ?? d.fadeIn
         fadeOut = try c.decodeIfPresent(Double.self, forKey: .fadeOut) ?? d.fadeOut
         streakTime = try c.decodeIfPresent(Double.self, forKey: .streakTime) ?? d.streakTime
@@ -182,6 +212,10 @@ public struct ParticleMaterial: Codable, Equatable {
         try c.encode(emissionTemperature, forKey: .emissionTemperature)
         try c.encode(opticalDepth, forKey: .opticalDepth)
         try c.encode(phaseG, forKey: .phaseG)
+        try c.encode(sprite, forKey: .sprite)
+        try c.encode(dropletAlbedo, forKey: .dropletAlbedo)
+        try c.encode(dropletPhaseG, forKey: .dropletPhaseG)
+        try c.encode(turbulence, forKey: .turbulence)
         try c.encode(fadeIn, forKey: .fadeIn)
         try c.encode(fadeOut, forKey: .fadeOut)
         try c.encode(streakTime, forKey: .streakTime)

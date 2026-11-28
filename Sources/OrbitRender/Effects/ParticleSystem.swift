@@ -26,7 +26,9 @@ import OrbitScene
 struct ParticleGPU {
     var positionRadius: SIMD4<Float>
     var velocityAge: SIMD4<Float>
-    /// Lifetime, temperature, spawn radius, and the packed ids.
+    /// Lifetime, temperature, spawn radius (a Gaussian sprite's extinction
+    /// cross-section, m²), and the packed ids (a Gaussian sprite's look seed
+    /// is 8 bits, its droplet share the top byte).
     var state: (Float, Float, Float, UInt32)
 
     var material: Int { Int(state.3 & 63) }
@@ -48,10 +50,15 @@ struct ParticleMaterialGPU {
         emission = SIMD4(Float(m.emission.r), Float(m.emission.g), Float(m.emission.b), Float(m.emissionTemperature))
         look = SIMD4(Float(m.opticalDepth), Float(m.phaseG), Float(m.fadeIn), Float(m.fadeOut))
         motion = SIMD4(Float(m.density), Float(m.dragCoefficient), Float(m.buoyancy), Float(m.entrainment))
-        let flags = (m.isFlash ? 1 : 0) | (m.killedAtGround ? 2 : 0)
+        let gaussian = m.renderClass == .smoke && m.sprite == .gaussian
+        let flags = (m.isFlash ? 1 : 0) | (m.killedAtGround ? 2 : 0) | (gaussian ? 4 : 0)
         thermal = SIMD4(Float(m.spreadRate), m.coolingTime.isFinite ? Float(m.coolingTime) : -1,
                         m.sublimates ? 1 : 0, Float(flags))
-        shape = SIMD4(Float(m.streakTime), Float(m.chunkShape.index), Float(m.chunkAspect), Float(m.spin))
+        // A Gaussian sprite has no streak or mesh: its noise's depth and its
+        // droplets' albedo and asymmetry instead.
+        shape = gaussian
+            ? SIMD4(Float(m.turbulence), Float(m.dropletAlbedo), Float(m.dropletPhaseG), 0)
+            : SIMD4(Float(m.streakTime), Float(m.chunkShape.index), Float(m.chunkAspect), Float(m.spin))
     }
 }
 
@@ -78,7 +85,8 @@ struct ParticleRequestGPU {
         velocity = SIMD4(r.velocity, Float(r.lifetime.lowerBound))
         sourceVelocity = SIMD4(r.sourceVelocity, Float(r.lifetime.upperBound))
         sourceAcceleration = SIMD4(r.sourceAcceleration, Float(r.ages.lowerBound))
-        ages = SIMD4(Float(r.ages.upperBound), Float(r.count), 0, 0)
+        ages = SIMD4(Float(r.ages.upperBound), Float(r.count), Float(max(r.crossSection, 0)),
+                     Float(min(max(r.dropletShare, 0), 1)))
         ids = SIMD4(UInt32(r.material.index), UInt32(r.anchor.slot), r.seed, UInt32(first))
     }
 }
@@ -91,7 +99,8 @@ struct ParticleFrameGPU {
     var counts = SIMD4<UInt32>.zero
     /// Chunks drawn at most, substeps at most, anchors.
     var limits = SIMD4<UInt32>.zero
-    /// x: 1 culling against the frame's view, y: the faintest streak drawn.
+    /// x: 1 culling against the frame's view, y: the faintest streak drawn,
+    /// z: the Gaussian sprites' shading (`gaussianShading`).
     var view = SIMD4<Float>.zero
     /// The volume noise's drift, tiles (`EffectTimeRules.noiseDrift`).
     var noise = SIMD4<Float>.zero
@@ -250,6 +259,20 @@ public final class ParticleSystem {
         return Plan(output: out, works: !idle || resets, resets: resets, settings: settings)
     }
 
+    /// The Gaussian sprites' shading for `p`: 1 High's, 0 the Medium tier's
+    /// variant, between them a cross-fade. The Medium tier's at
+    /// `ParticleQuality.medium`; at High what the effects asked for (LR4's
+    /// static fallback on the pad, `LaunchEffects.gaussianShading`).
+    static func gaussianShading(_ p: Plan) -> Double {
+        p.settings.quality == .medium ? 0 : min(max(p.output.gaussianShading, 0), 1)
+    }
+
+    /// The Gaussian sprites' shading this frame (`gaussianShading(_:)`), 1
+    /// with no plan.
+    func gaussianShading(in f: FrameContext) -> Double {
+        plan(for: f).map(Self.gaussianShading) ?? 1
+    }
+
     /// Whether `c`'s particles are drawn this frame.
     func draws(_ c: ParticleRenderClass, in f: FrameContext) -> Bool {
         guard let p = plan(for: f), p.works else { return false }
@@ -304,6 +327,7 @@ public final class ParticleSystem {
         frame.counts = SIMD4(UInt32(capacity), UInt32(total), UInt32(requests.count), UInt32(current))
         frame.limits = SIMD4(UInt32(ParticleBudget.chunks), UInt32(ParticlePhysics.maxSubsteps), UInt32(anchors.count), 0)
         frame.view = view
+        frame.view.z = Float(Self.gaussianShading(plan))
         let drift = EffectTimeRules.noiseDrift(out.clock.turbulenceTime)
         frame.noise = SIMD4(Float(drift.x), Float(drift.y), Float(drift.z), 0)
         guard let fb = uploads.upload([frame]),

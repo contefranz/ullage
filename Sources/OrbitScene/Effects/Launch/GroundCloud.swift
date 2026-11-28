@@ -117,8 +117,8 @@ public struct GroundCloud: Equatable {
     /// the two exits, half each): `LaunchEffects`'s split (L).
     public static let chimneyShare = 0.5
     /// The gas generators' turbine exhaust: its temperature after the heat
-    /// exchanger (`ApolloExhaust.f1`'s film, M) and its soot, 2 % of it (L,
-    /// `LaunchMaterials.generatorSootYield`).
+    /// exchanger (`ApolloExhaust.f1`'s film, M) and its soot, 2 % of it (L;
+    /// P4's sprites' and the medium's alike).
     public static var smokeTemperature: Double { ApolloExhaust.f1.spec.film?.temperature ?? 887 }
     public static let smokeSootYield = 0.02
     /// The F-1 exhaust's specific heat at its exit's γ and molar mass
@@ -503,7 +503,7 @@ public struct GroundCloud: Equatable {
             // state: its heat over its volume above the air, its vapour (the
             // boiled water, the exhaust's own, its air's) against saturation
             // there (`SprayDrops.advance`, the drops of every age, in
-            // sub-steps where they last less than the step). What
+            // sub-steps where they last less than four steps). What
             // evaporates is its water's; the heat it takes, its buoyancy's.
             if l.volume > 0, l.spray > 0 || f.spray > 0 {
                 let a = Self.air(profile, at: l.centre.z, deckHeight: deckHeight, wind: wind)

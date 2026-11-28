@@ -35,8 +35,8 @@ import OrbitCore
 ///   the 1/3 rule's temperature and composition, the surface's plus a third
 ///   of the way to the air's (Hubbard, Denny and Mills 1975; Yuen and Chen
 ///   1976, M): with the air's own the drops evaporated 1.17 times too fast
-///   at 415 K and 2.1-2.5 times at 1,000-1,250 K, the clouds' first
-///   seconds. It is the wet bulb, solved exactly (not Rogers and Yau's eq.
+///   at 415 K, 1.36 at 520 K and 2.1-2.5 times at 1,000-1,250 K. It is
+///   the wet bulb, solved exactly (not Rogers and Yau's eq.
 ///   7.18, which linearises the saturation curve about the air's
 ///   temperature and in the clouds' 350-400 K puts the drop at half its
 ///   depression), and in mass fractions (not the vapour densities at the
@@ -238,8 +238,10 @@ public enum SprayDrops {
     /// the fresh diameter), and the rest evaporate at their mean diameter's
     /// rate. The count falls by exp(−dt/τ) a sub-step, the closure's own
     /// law, in sub-steps of at most a quarter of τ with the feed spread
-    /// across them: in the clouds' first seconds τ is 60-200 ms, comparable
-    /// to `GroundCloud.step`. A whole step's fresh drops evaporating for the
+    /// across them: above about 770 K τ is under 200 ms, four of
+    /// `GroundCloud.step`'s 50 ms (the trench's cloud, at 650-730 K in its
+    /// first seconds, keeps its drops 225-285 ms). A whole step's fresh
+    /// drops evaporating for the
     /// whole step would leave too little, and the count thinned by 1 − h/τ
     /// at once inflated their mean diameter, leaving 1.4-33 times too much
     /// at 650-1,050 K and none above 1,100 K. Within 10 % of a step a

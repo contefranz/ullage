@@ -66,6 +66,8 @@ the back.
 linear depth from which no scene cuts the effect:
 - the slab's far face;
 - a sprite's view depth plus half its radius, where its soft fade begins;
+- a Gaussian sprite's (sprite v2, LR4's A0) view depth plus its extent, its
+  far side: it cuts its column exactly where the scene lies;
 - C2's back estimate (entry + 2 × (mean − entry)). Over the texel's own
   ground, the footprint's nearest ground (four corner rays) also bounds it,
   since clouds are never inside the ground.
