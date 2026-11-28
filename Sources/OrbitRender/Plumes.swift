@@ -140,17 +140,46 @@ enum Plumes {
                      Float(b.offsets[first + 3]))
     }
 
+    /// The asymmetry the smoke's two-stream table holds (`SmokeStreamsTable`):
+    /// the kerosene smoke's, the mixing jets'.
+    static let smokeTableAsymmetry = PlumeLook.Optics.phaseG(.kerosene)
+
+    /// The smoke's two-stream table as a 3-D RG16Float texture (t, u, w).
+    static func smokeTableTexture(device: MTLDevice) -> MTLTexture? {
+        let table = SmokeStreamsTable(asymmetry: smokeTableAsymmetry)
+        let n = SmokeStreamsTable.depthPoints, m = SmokeStreamsTable.albedoPoints
+        let d = MTLTextureDescriptor()
+        d.textureType = .type3D
+        d.pixelFormat = .rg16Float
+        d.width = n
+        d.height = n
+        d.depth = m
+        d.usage = .shaderRead
+        d.storageMode = .shared
+        guard let texture = device.makeTexture(descriptor: d) else { return nil }
+        let halves = table.values.map { Float16($0) }
+        halves.withUnsafeBytes { bytes in
+            texture.replace(region: MTLRegionMake3D(0, 0, 0, n, n, m), mipmapLevel: 0, slice: 0,
+                            withBytes: bytes.baseAddress!, bytesPerRow: 4 * n, bytesPerImage: 4 * n * n)
+        }
+        texture.label = "Plume smoke streams"
+        return texture
+    }
+
     /// Which of the march's variants draws a cluster (`JetFluctuations`):
     /// 2 when a member (its merged far field too) is a jet the air mixes
-    /// with, 1 when the only fluctuation is a ballooned kerosene plume's
+    /// with, or a jet whose smoke the table lights (`SmokeStreamsTable`, the
+    /// mixing jets' smoke, lit alike with the turbulence on or off), 1 when the only fluctuation is a ballooned kerosene plume's
     /// billowing boundary (the S-IC's F-1s at burnout), 0 when none can
     /// fluctuate (an ice fan, a solid motor's smoke: the retros, the
     /// ullage motors; a plume in vacuum, a glow). Each
     /// variant is compiled without the others' fluctuations and their
     /// registers.
-    static func variant(_ c: PlumeCluster) -> UInt8 {
+    static func variant(_ c: PlumeCluster, turbulent: Bool = true) -> UInt8 {
         let all = c.members + (c.merged.map { [$0] } ?? [])
-        if all.contains(where: { $0.turbulence > 0 && $0.vacuumBlend < 0.95 }) { return 2 }
+        if all.contains(where: { $0.vacuumBlend < 0.95 && (turbulent && $0.turbulence > 0
+                                 || abs($0.phaseG - smokeTableAsymmetry) < 1e-3) }) { return 2 }
+        guard turbulent else { return 0 }
         if all.contains(where: { $0.turbulence > 0 && $0.vacuumBlend > 0 && $0.confinement > 0
                                  && JetFluctuations.billows($0) }) { return 1 }
         return 0
@@ -488,6 +517,9 @@ public final class PlumeSystem {
     private(set) var frame = PlumeFrameData()
     private let glow = NozzleGlowTracker()
     private(set) var noise: VolumeNoise?
+    /// LR5's two-stream for the mixing jets' smoke (`SmokeStreamsTable`,
+    /// the kerosene smoke's asymmetry), a 3-D texture the march samples.
+    private(set) var smokeTable: MTLTexture?
     private var turbulence = 0.0
     /// The same clock, not wrapped: the turbulence's bands (`PlumeTurbulence`).
     private(set) var turbulenceClock = 0.0
@@ -515,6 +547,7 @@ public final class PlumeSystem {
 
     func setUp(device: MTLDevice, shaders: ShaderLibrary) throws {
         if noise == nil { noise = try VolumeNoise(device: device, library: try shaders.library(.particle)) }
+        if smokeTable == nil { smokeTable = Plumes.smokeTableTexture(device: device) }
     }
 
     /// The looks kept across frames, keyed by what each is made from,
@@ -831,7 +864,7 @@ public final class PlumeSystem {
                                                    : max(16, settings.quality.steps / 2))
                 : solid ? max(16, settings.quality.steps / 2) : 0
             let vessel = c.vesselID.flatMap { id in scene.vessels.first { $0.id == id } }
-            data.variants.append(settings.turbulence ? Plumes.variant(c) : 0)
+            data.variants.append(Plumes.variant(c, turbulent: settings.turbulence))
             data.marched.append(Plumes.gpu(c, memberStart: data.members.count, light: e.light, sunlit: e.sunlit,
                                            steps: steps, ice: ice, caster: vessel.flatMap(Plumes.capsule)))
             let seed = Plumes.noiseSeed(c)
@@ -853,7 +886,7 @@ public final class PlumeSystem {
         // z: the angle a half-resolution texel spans (rad), for the noise's
         // level of detail.
         u.params = SIMD4(Float(scene.clock.frameIndex % 1024), f.settings.atmosphere.enabled ? 1 : 0,
-                         Float(2 / max(scene.camera.pixelsPerRadian, 1e-9)), 0)
+                         Float(2 / max(scene.camera.pixelsPerRadian, 1e-9)), Float(Plumes.smokeTableAsymmetry))
         data.uniforms = u
 
         // The lights, the brightest at the camera first.

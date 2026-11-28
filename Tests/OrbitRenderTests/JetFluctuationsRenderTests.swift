@@ -24,8 +24,8 @@ final class JetFluctuationsRenderTests: XCTestCase {
             float4 c = cases[id];
             PlumeSample s = {0.0, 0.0, float3(0.0), 0.0, float3(0.0)};
             PlumeNoiseAt na = {members, 0, 1, 0.0, true, float2(c.w, 1.0)};
-            float sunDepth = 0.0;
-            plume_member(s, members[0], 0, c.xyz, pf, na, noise, ns, sunDepth, float3(0.0, 0.0, 1.0));
+            float4 columns = float4(0.0);
+            plume_member(s, members[0], 0, c.xyz, pf, na, noise, ns, columns, float3(0.0, 0.0, 1.0), float3(0.0, 0.0, 1.0));
             out[id] = float4(s.absorption, s.scattering, dot(s.emission, float3(0.2126, 0.7152, 0.0722)), 0.0);
         }
         """
