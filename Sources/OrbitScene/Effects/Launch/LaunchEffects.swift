@@ -29,7 +29,6 @@ public final class LaunchEffects: EffectProducer {
 
     public struct Materials {
         public var padExhaust, coldVapour, iceFlake, iceSlab: ParticleMaterialID
-        public var trail: [ParticleMaterialID]
         public var groundCloud, startSmoke, ignitionFlash: ParticleMaterialID
     }
 
@@ -47,7 +46,7 @@ public final class LaunchEffects: EffectProducer {
     /// The ground cloud's two jets and clouds (`GroundCloud`), from the first
     /// start command.
     private(set) var cloud: GroundCloud?
-    private var pad: EffectAnchorID?
+    private(set) var pad: EffectAnchorID?
     private var carry: [String: Double] = [:]
     private var serial = 0
     /// The S-IC engines' cutoffs the journal recorded (CECO, OECO, an engine
@@ -57,6 +56,10 @@ public final class LaunchEffects: EffectProducer {
     /// trail ends once the S-IC has stopped firing (the spent stage's
     /// present, ballistic state is not the path it laid the trail on).
     private(set) var lastCutoff: EffectEvent?
+    /// The last frame's `sources` at an epoch of its interval, on its
+    /// climb: what reaches the ground, the rest the trail's (tests hold
+    /// each node's `share` to it).
+    private(set) var groundSources: ((Epoch) -> GroundCloud.Sources)?
 
     public init() {}
 
@@ -65,7 +68,6 @@ public final class LaunchEffects: EffectProducer {
                               coldVapour: table.register(LaunchMaterials.coldVapour),
                               iceFlake: table.register(LaunchMaterials.iceFlake),
                               iceSlab: table.register(LaunchMaterials.iceSlab),
-                              trail: (0..<ExhaustTrail.palette).map { table.register(LaunchMaterials.trail($0)) },
                               groundCloud: table.register(LaunchMaterials.groundCloud),
                               startSmoke: table.register(LaunchMaterials.startSmoke),
                               ignitionFlash: table.register(LaunchMaterials.ignitionFlash))
@@ -83,6 +85,7 @@ public final class LaunchEffects: EffectProducer {
 
     public func reset() {
         seen = nil
+        groundSources = nil
         cloud = nil
         pad = nil
         carry = [:]
@@ -114,8 +117,8 @@ public final class LaunchEffects: EffectProducer {
     public static let tailOff = 0.66
     /// The producer runs until this long after first motion, s: the S-IC
     /// has stopped laying the trail by OECO and tail-off (161.6 + 0.7 s,
-    /// past its 40 km ceiling), and its puffs live `ExhaustTrail.lifetime`.
-    public static let window = 170 + ExhaustTrail.lifetime.upperBound
+    /// past its 40 km ceiling), and its nodes live `TrailChain.lifetime`.
+    public static let window = 170 + TrailChain.lifetime
 
     /// Everything the frame's emitters need: the site, its anchor, the
     /// vehicle and the time.
@@ -146,6 +149,9 @@ public final class LaunchEffects: EffectProducer {
         /// (`LiftoffRise`).
         var release: LiftoffRise.Release? { ignition.record?.plan.controlledRelease }
         let programStart: Double
+        /// The last frame's climb of this vehicle (nil on a rebuilt history
+        /// or a new vessel), for `climb`.
+        let previousClimb: Double?
 
         func range(_ t: Epoch) -> Double { countdown.rangeTime(at: t) }
     }
@@ -243,6 +249,10 @@ public final class LaunchEffects: EffectProducer {
         guard let m = materials, let site = f.scene.sites.first(where: { $0.name == LC39A.placement().name }),
               let body = f.body(site.bodyID) else { return }
         let now = f.clock.epoch
+        // The trail's nodes, every frame they live (after the S-IC's
+        // cutoff and its staging too), faded in about the live hand-over.
+        var head: PlumeAirflow.Handover?
+        defer { trailMedia(f, head: head) }
         // The pad stands in the simulation's count when it has one (the
         // site's countdown runs on it), else in the historic launch's.
         let countdown = site.countdown(at: now)
@@ -274,15 +284,19 @@ public final class LaunchEffects: EffectProducer {
             return
         }
         seen = Seen(epoch: now, vessel: vehicle.vessel.id, climb: vehicle.climb)
+        head = vehicle.trailHead
         let rebuilt = last == nil
         let from = last.map { min($0.epoch, now) } ?? (ignition.firstCommand.map { min($0, now) } ?? now)
         guard now > from || rebuilt else { return }
         let toAnchor = body.orientation.icrfToBody * site.orientation
+        let previousClimb = last?.vessel == vehicle.vessel.id ? last?.climb : nil
         var c = Context(frame: f, site: site, body: body, countdown: countdown, ignition: ignition,
                         firstMotion: firstMotion, windowStart: windowStart, now: now, from: from, rebuilt: rebuilt,
                         vehicle: vehicle, toAnchor: toAnchor, anchor: nil,
-                        programStart: LiftoffRise.programStart(release: ignition.record?.plan.controlledRelease))
-        let previousClimb = last?.vessel == vehicle.vessel.id ? last?.climb : nil
+                        programStart: LiftoffRise.programStart(release: ignition.record?.plan.controlledRelease),
+                        previousClimb: previousClimb)
+        let frameContext = c
+        groundSources = { [unowned self] t in self.sources(frameContext, t, previousClimb: previousClimb) }
         if open, now - windowStart < Self.cloudWindow + ParticleLifetimes.groundCloud.upperBound {
             if now - windowStart < Self.padWindow + ParticleLifetimes.padExhaust.upperBound {
                 ignitionFlashes(&c, m)
@@ -296,7 +310,7 @@ public final class LaunchEffects: EffectProducer {
         }
         guard open else { return }
         frost(&c, m)
-        trail.update(&c, materials: m.trail, owner: self)
+        trail.update(&c, owner: self)
     }
 
     /// The vessel carrying the S-IC (the stack until staging), and its
@@ -351,9 +365,14 @@ public final class LaunchEffects: EffectProducer {
     /// journal's, and −∞ for one the count lost by the release. What the
     /// trail's modelled hand-over takes each engine's flow from
     /// (`ExhaustTrail.engineFlow`).
-    func engineCutoffs(_ c: Context) -> [String: Epoch] {
-        var all = cutoffs
-        guard let r = c.ignition.record, let released = r.released else { return all }
+    func engineCutoffs(_ c: Context) -> [String: Epoch] { Self.engineCutoffs(journal: cutoffs, record: c.ignition.record) }
+
+    /// `engineCutoffs` from the journal's cutoffs by name and the count's
+    /// record: −∞ added for each engine the record stopped by the release
+    /// that the journal has none for.
+    static func engineCutoffs(journal: [String: Epoch], record: TerminalCount.Record?) -> [String: Epoch] {
+        var all = journal
+        guard let r = record, let released = r.released else { return all }
         for (i, s) in r.plan.starts.enumerated() where all[s.engine] == nil {
             if let stop = r.stop(i), stop <= released { all[s.engine] = Epoch(tdbSecondsPastJ2000: -.infinity) }
         }
@@ -370,7 +389,13 @@ public final class LaunchEffects: EffectProducer {
     /// The exits' climb at `t`: none before first motion; between the last
     /// frame's and this one's linearly; on a rebuilt history, uniformly
     /// accelerated from first motion: through this frame's climb while the
-    /// pitch program has not started, at `LiftoffRise`'s acceleration after.
+    /// pitch program has not started, at `LiftoffRise`'s acceleration after,
+    /// at most this frame's climb while the S-IC fires. Once it has stopped
+    /// the vehicle is the spent stage, coasting on far downrange and falling
+    /// back (its site height under 600 m by about T+450 s), which bounds
+    /// nothing the S-IC laid: the climb is held from its last cutoff (the
+    /// journal's; without one, short of the free rise's burnout m0/ṁ, about
+    /// 220 s, past which its logarithm is undefined).
     func climb(_ c: Context, _ t: Epoch, previous: Double?) -> Double {
         guard t > c.firstMotion else { return 0 }
         let now = c.vehicle.climb
@@ -383,7 +408,10 @@ public final class LaunchEffects: EffectProducer {
             let u = tau / max(d, 1e-9)
             return now * u * u
         }
-        return min(now, LiftoffRise.rise(after: tau, release: c.release))
+        guard c.vehicle.flow <= 0.05 else { return min(now, LiftoffRise.rise(after: tau, release: c.release)) }
+        let burnout = 0.99 * LiftoffRise.mass / LiftoffRise.flow
+        let burnt = min(lastCutoff.map { $0.epoch - c.firstMotion } ?? burnout, burnout)
+        return LiftoffRise.rise(after: min(tau, burnt), release: c.release)
     }
 
     /// Emits the particles a source gives over `start`...`end` (by default
@@ -416,6 +444,26 @@ public final class LaunchEffects: EffectProducer {
     func nextSeed(_ key: String) -> UInt32 {
         serial += 1
         return ParticleRandom.seed(key, serial)
+    }
+
+    /// The trail's nodes at the frame's epoch as Gaussian media in the
+    /// pad's anchor (`TrailChain.anchorMedia`): the young ones faded in
+    /// about `head`'s window, as P2 fades out about it; where the trail
+    /// joins the plume, the window's middle.
+    func trailMedia(_ f: EffectFrame, head: PlumeAirflow.Handover?) {
+        let now = f.clock.epoch
+        trail.chain.retire(at: now)
+        guard !trail.chain.nodes.isEmpty, let a = pad, let frame = f.anchorFrame(a) else { return }
+        let back = frame.toWorld.transposed
+        var window: TrailChain.Window?, joint: Vec3?
+        if let h = head, let o = h.origin, let axis = h.axis, h.window > 0 {
+            let origin = back * (o - frame.origin), along = back * axis
+            window = TrailChain.Window(origin: origin, axis: along, range: h.fadeWindow)
+            joint = origin + along * h.x
+        }
+        // Merged far from the camera (at the world's origin).
+        let camera = back * (frame.origin * -1)
+        f.addMedia(trail.chain.anchorMedia(at: now, window: window, camera: camera), joint: joint, in: a)
     }
 
     /// The pad's anchor, made on first use.

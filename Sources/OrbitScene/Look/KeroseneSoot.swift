@@ -16,7 +16,8 @@ import OrbitCore
 ///   estimate, mostly the turbine's exhaust, the same after reaction (it
 ///   assumes no burnout), 38 times below this exit; applied with no burnout
 ///   it is 4 times this model's soot near the pad. P2's soot depth (a
-///   photo fit) implies 0.385 %.
+///   photo fit) implies 0.289 % at soot's 10 m²/g of extinction
+///   (`LaunchCloudOptics.sootExtinction`, `PlumeLook.Optics.fitSootExit`).
 /// - **The afterburning:** the fuel-rich exhaust burns again with the air
 ///   it entrains, its soot to CO₂, as long as the air has oxygen enough, so
 ///   its effect fades with height to nothing above about 40 km. CSVEM's fit

@@ -98,11 +98,12 @@ once none does, until first motion is found.
 - The LOX tank's fog and the umbilicals' trickle stream while the count
   holds, as they did on the pad.
 
-## The trail (`ExhaustTrail`)
+## The trail (`ExhaustTrail`, `TrailChain`, `TrailColumn`, `TrailPass`)
 
 The S-IC's exhaust left in the air below 40 km, carrying on P2's far field
-where the plume hands it over (look round 2, LR5 PR1; PR2's `TrailColumn`
-replaces the puffs).
+where the plume hands it over (look round 2, LR5): a column of Gaussian
+nodes, each closed form in its age, drawn as Gaussian media (the smoke
+media above) in R6's volumes layer. PR1's puffs are retired.
 
 - **The column handed over** (`PlumeAirflow.Column`, `trailHandover`): the
   cluster's merged far field at the hand-over, as P2's march has it there
@@ -110,65 +111,193 @@ replaces the puffs).
   side-on: τ through the axis, the cross-section C = ∫ τ dy, its soot's and
   its scattering's shares, P2's g; and λ = ṁ/V_air, the F-1s' flow over
   the airspeed (at least 1 m/s). Held to a march across P2's own field
-  within 3 % (`ExhaustTrailTests`).
-- **The puffs** carry it on: a line of P3's puffs, each (1 − ρ²/R²)² in
-  depth, has the column (16/15)(R/s) τ0 (1 − y²/R²)^(5/2); its radius is the
-  column's C/((5π/16) τ), its spacing s = (16/15) R τ0/τ at most half a
-  radius, τ0 the deepest of a palette's rows (0.1 to 3.2 by factors of two)
-  that allows it; its albedo is laid between the palette's two columns
-  either side of the column's (0.2 to 0.95). A line's half-maximum width is
-  within 10 % of the field's.
-- **Stratified:** one lattice of strata, `spacing` long, runs along the
-  path from piece to piece; each puff starts in its own stratum where the
-  path was at its age (a source velocity along the chord), at rest in the
-  air. No step from a puff to the next exceeds 2.6 strata (random places
-  along a line, as before, left gaps of five to eight). A stratum still
-  within the fade when laid gets its own request, its puff at the
-  stratum's newer end, so it spawns faded out rather than jittered up to a
-  stratum into the fade. The spacing is per metre of ground path, so the
-  line's depth in the air is the column's times |V_ground| / |V_air| (the
-  wind's share; PR2's nodes are per metre of air).
-- **The fade:** P3's puffs fade in linearly with age, and P2's plume fades
-  out linearly over the window x ± w (it was a smoothstep). The puffs are
-  laid at x − w and fade in over the time T a puff at rest in the air takes
-  to recede the window's 2w while the airspeed V grows at A (V T − ½ A T² =
-  2w), so the one crossing it now is wholly in; the lifetime is one value
-  (480 s) so that the share is a clock, at most 20 s at the pad. The two
-  would sum to one for point puffs at a steady airspeed. As drawn they do
-  not: each puff's billboard spreads its depth ±R along the axis (R about
-  1.3-1.6 w), and the airspeed still rises while the puffs cross. Seen
-  side-on, P2's faded field and the laid puffs together, over P2's unfaded
-  field across the window, judged over 8 seed realisations of the puffs
-  (`ExhaustTrailTests.testJointsAxialProfile`; one seed's extremes move by
-  several per cent with the order of the pad's requests): the lowest value
-  averages 0.983 ± 0.018 at T+15 s, 0.996 ± 0.018 at 30 s, 0.806 ± 0.056
-  at 60 s and 0.938 ± 0.027 at 120 s, the highest 1.07-1.13. At T+60 s the
-  puffs fall 16-19 % short of P2's field at the joint (a stated bound of
-  0.78 on the mean). PR2's Gaussian nodes, fading by the distance each has
-  gone, make it exact (its own test within 1.1 % at T+60 s).
-- **A rebuild** models the column at each piece's height, airspeed and
-  flow (`ExhaustTrail.modelColumn`: the F-1s as the scene gives them,
-  along their axes in the air there, each at its own flow from
-  `LaunchEffects.engineCutoffs`, the journal's cutoffs and any engine the
-  count lost by the release), in 250 m bins: within 5 % of the frames'
-  along the flight. A frame at warp does the same away from the vehicle.
-  After an engine out the rebuild lays the frames' extinction per
-  kilometre of height within 6 %.
-- **Along AS-506's flight** the column goes from depth 1.9 and 36 m wide
-  (T+3 s) through 1.2 and 56 m (T+60 s) to 0.37 and 219 m (T+120 s); its
-  albedo is 0.58 (P2's soot at 0.25 and its condensate at 0.8) until the
-  afterburning fades.
+  within 3 % (`ExhaustTrailTests`); a Gaussian line with its τ and C is as
+  wide at half its depth as the field within 15 % (12 % narrower at T+120
+  s, where P2's field is flatter than a Gaussian).
+- **The path:** `ExhaustTrail` follows the window's start, x − w along P2's
+  axis, between frames as the cubic through both frames' positions and
+  velocities, after a reset as the rebuilt climb; `TrailChain` lays the
+  nodes along it. So a frame, a rebuild and any warp lay the same nodes at
+  the same epochs.
+- **The nodes** (`TrailChain.lay`): one every 25 m of the jet at the joint.
+  The jet still runs u over the air there (148 m/s over 37 m/s at T+15 s),
+  so that is every 25 V/(V + u) m of the path through the air (the ground
+  chord less the wind's drift); as the jet slows they close up, as the
+  exhaust does. Each carries P2's column over its local spacing while it
+  crosses P2's window (25 m laid), then keeps that extinction (`Node
+  .carried`); with it the jet's top-hat state and its heat (λ times the exhaust's heat, less the work it did on the
+  moving vehicle, V(v_e − V/2) per kg with v_e the F-1's exit velocity as
+  P2's jet has it, 3,016 m/s; 1.4 MJ/kg of 11.7 at 500 m/s), and less what
+  the flames radiate), and the air at its height:
+  N from the sounding's lapse, the wind's shear ∂w/∂z, the mixed layer's
+  top (1 km, w* 1.5 m/s: L, a July morning on the coast). Its hand-over is the frame's within 500 m of the
+  vehicle's height, else the model's (`ExhaustTrail.modelHead`, in 250 m
+  bins): the F-1s as the scene gives them, each at its own flow from
+  `LaunchEffects.engineCutoffs` (the journal's cutoffs, and any engine the
+  count lost by the release). Of the exhaust laid at an instant the
+  ground cloud takes what the fountain brings back to the pad
+  (`PadExhaust.reaching` at the exits' height and the F-1s' flow then, as
+  `LaunchEffects.sources` has it: all of it below about 400 m of climb,
+  none from about 500 m, where the jets' momentum is spent); a node holds
+  the rest, its extinction and heat
+  that share of P2's (`Node.share`), and none is laid where it is under
+  0.1 %. Nodes are laid above the deck, below 40 km, and live 600 s.
+- **A node in its age** (`TrailColumn.Node`), closed form:
+  - *coflow:* the jet's half-width and drift as it slows to the air,
+    re-derived from `JetPath`'s shear-layer entrainment (held to
+    `JetPath.path` within 0.002 %);
+  - *line thermal:* the bent-over line thermal (Briggs: z³ = 3B(1 −
+    cos Nt)/(πβ²N²), β 0.6, held past Nt = π; within 1-2 % of Briggs's
+    neutral and stable rises), from the virtual origin of a column already
+    R0 = 2σ0 wide, (z + z0)³ − z0³ for z³ with z0 = R0/β (so it starts at
+    rest under the joint, not with a point source's infinite speed), its
+    radius R0 + βz; its buoyancy and stratification across the line only,
+    B cos θ and N cos θ for a line climbing at θ (along a uniform column
+    buoyancy drives a flow that shows nowhere: standing upright a line
+    does not rise along itself);
+  - *section:* a 3-D covariance, Σ(a) = FΣ0Fᵀ + ∫F(a − τ)Q(τ)F(a − τ)ᵀdτ,
+    F = I + aG, G = ∂w/∂z ⊗ up (nilpotent, so closed form): the wind at
+    each height carries the chain of centres and each node's section alike.
+    Its sources Q are the own growth (the coflow's and the thermal's
+    entrainment) every way and the turbulence: below the mixed layer's top
+    K = κw*z(1 − z/z_i)² (Troen and Mahrt 1986), above it Schumann's (2012)
+    plume diffusivities, D_H on the section's depth. For a level line with
+    the shear across it this is Konopka's sheared covariance (to 1e-9);
+    climbing, the shear along the heading turns the line (F t) and the
+    section with it, to 2e-4 of thirty thousand small steps of its
+    equations. The own growth's moments ∫(a − τ)ᵏ W dτ are tabulated
+    when a node is laid (ages 1.3 apart, Hermite between, to 1e-4), so a
+    frame's media take 0.8-1.2 ms at T+120 s (2,400 nodes);
+  - *its fade:* linear in how far it is behind the window's start: U a +
+    ½ A a² + its drift, A the airspeed's rate where laid.
+- **Drawn** (`TrailChain.anchorMedia`): each node a Gaussian medium along
+  its line, the chord to the next node as the centres stand (the air's
+  path turned and stretched by the shear, and the drifts' and rises'
+  differences: its length the local spacing, 25 m laid). While it crosses
+  the window a node carries P2's column over its local spacing, so the
+  line there is P2's column per metre however the jet closes the nodes up
+  (over 25 m they over-counted it by 25/spacing, up to 16 %, which the
+  point-source thermal's early widening had hidden), and is 15 m along
+  (P2's complement's σ); from the window's end its extinction is kept and
+  its σ along grows with the local spacing (at least 0.6 of it: a line of
+  them smooth to 0.2 %). The section across it; its line's peak, its
+  extinction over the local spacing over 2π σv σw, for the shadows.
+  Young nodes in a frame with a live hand-over fade by where their centre
+  is in P2's window along P2's axis (exact whatever the vehicle's turning,
+  climbing or speeding up does to the window), older ones by their age.
+- **The joint:** P2 hands over the trail's share s of its exhaust
+  (`PlumeMember.handoverShare`, `PlumeClusters.trailShare`: 1 −
+  `PadExhaust.reaching` at the exits' height over the pad and the jets'
+  flow, as the nodes are laid; 1 away from the pad). That share fades out
+  as the complement of the line the nodes draw: a linear ramp over the
+  window seen through their σ along it, R = (g(x − a) − g(x − b))/(b − a),
+  g(z) = z Φ(z/σ) + σ φ(z/σ) (`PlumeAirflow.trailFade`), to 2.5σ past the
+  window's end (2e-3 σ/2w of it left), where it is cut. The rest, LR4's
+  ground cloud's below the jets' reach, keeps P2's own built end: the
+  field fades by (1 − s) F_own + s F_cut (1 − R), and its wall jet along
+  the deck never fades into the trail. Below the reach P2 is then drawn to
+  its own end, as before the trail; the stretch from there down to the
+  ground cloud is LR4's (a descending column, to come). For that to lie within the plume as built, the hand-over's x is
+  at most (built − 2.5σ)/1.15: some 30 m nearer the vehicle from T+3 to
+  75 s. As it crosses the window a node takes P2's column where it is (its
+  cross-section and width, between P2's at the window's start and end,
+  `Handover.windowColumns`, its soot as P2 burns it there,
+  `Handover.windowBurn`: at T+120 s the soot's burn ramp is the window),
+  then goes on from P2's at the window's end,
+  growing by the coflow, so the trail's column matches P2's across the
+  joint. Side-on along the axis (`TrailChainTests.testJointsFadesSumToOneSideOn`),
+  over eight phases of the node lattice (frames an eighth of its step
+  apart), unmerged and as merged for cameras side-on at 1 and 2.5 km and
+  45° off the axis at 1-3 km ahead and behind (all the same: see Level of
+  detail):
+  - The handed share's 1 − R and the trail's realised weight (its nodes as
+    if each held all of the exhaust) sum to one within 6.8 % at T+19.5 s
+    (a 41 m window, s 0.49), 5.8 % at 20 s (s 0.85), 5.0 % at 30 s, 2.5 %
+    at 60 s, 1.6 % at 75 s and 0.45 % at 120 s, the worst over the
+    phases: the lattice's phase sets most of what is left (the ramp's
+    corners sampled a spacing apart, of order h²/(σ 2w)), the column
+    falling across a short window (σ² f′ τ′/τ) the rest;
+  - P2's faded field and the trail over P2's field (the share not handed
+    over keeping its own end), across the window (as PR1's puffs were
+    held, 0.81 ± 0.07 at T+60 s over eight seeds): 0.815-0.993 at
+    T+19.5 s, 0.816-0.994 at 20 s, 0.948-1.010 at 30 s, 0.969-1.015 at
+    60 s, 0.981-1.007 at 75 s and 0.995-1.073 at 120 s. In the ramp the
+    nodes crossing the window were laid up to a quarter of a second
+    before, at a smaller share than P2 hands over now (0.44 at the
+    window's middle against 0.49 at T+19.5 s), so the column dips by that
+    lag for about a second; the trail carries what P2 hands over at each
+    node's own share within 0.935-0.997 at T+19.5 s and 0.907-0.997 at
+    20 s.
+  - Before about T+18.85 s there is no joint: the trail holds none of the
+    exhaust while the exits are under the fountain's penetration, about
+    400 m of climb, and all of it once the jets' momentum is spent before
+    the pad (z0, about 500 m, from about T+20.2 s); the nodes between hold
+    the share the ground cloud's sources leave
+    (`testNodesHoldWhatTheGroundCloudLeaves`, to 1e-9: the first at
+    T+18.85 s holding 8.9 %, 11 between 5 and 95 %).
+- **Level of detail** (`TrailChain.lod`): runs of nodes, a power of two
+  aligned on their serials, are drawn as one Gaussian (their extinction,
+  centre, cross covariance with their centres' scatter, albedo and
+  asymmetry by extinction and scattering), split in halves until even the
+  most demanding member allows the run: no longer than 0.25 of its distance
+  (a ray down the trail crosses four runs a doubling of the distance, at
+  most 40 in all from 100 m to 30 km) and, seen across the view, no longer
+  than two of the trail's widths (side-on, nothing is merged that shows),
+  at most 256 nodes, its stride counted in the nodes' local spacing (nodes
+  closed up to 10 m are drawn in about as many media as at 25 m). A run's
+  σ along is 0.6 of the span allowed at its centre, which changes smoothly
+  where the runs double (a σ doubling from one run to the next bumps the
+  line ±16 %): side-on the merged line is the nodes' within 0.6 %. About
+  the joint the trail is drawn as P2's complement takes it: a node still
+  fading in is never merged, and past the window's end a run is no longer
+  than a third of its distance from it. Merged as if the joint were not
+  there, side-on from 2.5 km, the fades' sum would be off by up to 25 % at
+  T+75 s and 41 % at 120 s.
+- **`TrailPass`** (`TrailEffect`, TrailShaders): each medium an instanced
+  3σ box, back faces only, its chord shaded in closed form through the
+  header's segments, each segment's source at its shading depth (one
+  inverse each for its end and its source); lit by the Sun through the
+  trail's line at the point (the column's own chord, its neighbours'
+  included), C2's cloud shadow and the ambient (R3's SH9, or the stand-in);
+  A2's air in front; the stand-in ambient P2's (`Plumes.standInAmbient`:
+  the sky in air, the earthshine in vacuum). A box's front is where it
+  alone reaches an eighth of LR0's threshold (the boxes overlap, about 3.6
+  deep side-on). The media come far to near; two effects draw them about
+  P2's march, those beyond the joint before it and the rest after (R6's
+  volumes layer composites over, so its effects must be ordered); with no
+  joint (past the S-IC's cutoff), about P2's nearest marched cluster.
+  Back codes for LR0's reconstruction. The media come from the effects'
+  director, which runs with the particles: at their Off tier there is no
+  trail.
+- **Rebuilds and warp:** the nodes at T+75 s from frames at 2 Hz, from
+  1000× warp's frames and rebuilt agree in count within 3 % and in
+  extinction per 2 km of height within 8 %; after an engine out the
+  rebuild lays the frames' extinction per kilometre within 6 %, and an F-1
+  lost before the release leaves the model's column 0.80 of five engines'.
+- **Along AS-506's flight** the column at the hand-over goes from depth
+  1.56 and 30 m wide (T+3 s) through 1.03 and 51 m (T+60 s) to 1.35 and
+  219 m (T+120 s); its albedo from 0.735 (T+3 s; the soot nearly all burnt
+  low down, the condensate at 0.8) through 0.684 (T+60 s) to 0.305 at
+  T+120 s (33 km, a third of the soot left), with decision 4's soot.
+- **Looks** (`TrailLookTests`): in `p4-trail-chase` the line nowhere
+  narrows below 0.963 of its widest before (the puffs narrowed to 0.43 of
+  the plume); `p4-trail-tube` (a studio tube) has no beads (0.5 % about its
+  smooth trend); `p4-trail-joint-studio` (P2's F-1 cluster at 6 km and the
+  chain it hands over to, `TrailStudio`) changes width by at most 6 % a
+  station through the joint.
 - **What P2's column does not hold:** it keeps its cross-section from the
   exit to the hand-over (σ ∝ (r_e/r)²), while the exhaust slows from the
   jet's 2.6 km/s to the air, so λ grows by u_j/V_air: about 10 at T+60 s.
-  Its soot then implies 0.008 % of the exhaust at T+60 s (at 7.5 m²/g),
-  where at its exit it is 0.39 %, 0.096 % past the afterburning (the
-  study's "P2's implied 0.07 %" estimated this). Those take P2's depth as
-  7.5 m²/g of extinction; the launch cloud's optics take Bond and
-  Bergstrom's 7.5 m²/g as absorption, 10 m²/g of extinction at P2's albedo
-  0.25, and read the same depth as 0.29 % and 0.072 %. Decision 12 replaces
-  both with LR5's `KeroseneSoot`. PR2's extinction from
-  mass takes λ.
+  Its soot then implies 0.002 % of the exhaust at T+60 s and 0.26 % at
+  T+120 s (at soot's 10 m²/g of extinction), where at its exit it is
+  decision 4's 2.2 % (`PlumeSettings.sootExit`), `KeroseneSoot
+  .survivingShare` of it past the afterburning (0.015 % of the exhaust at
+  sea level, 24 % of it left at 30 km). P2, the trail and the launch cloud
+  give soot one extinction, `LaunchCloudOptics.sootExtinction`: Bond and
+  Bergstrom's 7.5 m²/g of absorption at P2's albedo 0.25, 10 m²/g (P2's
+  photo fit, 8 per soot index, stands for 0.289 % at the exit on it). The
+  trail keeps continuity with P2's column; extinction from mass (λ for P2
+  and the trail together) is a follow-up.
 
 ## The ground cloud (`GroundCloud`)
 

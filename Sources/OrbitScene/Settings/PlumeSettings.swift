@@ -38,23 +38,21 @@ public struct PlumeSettings: Codable, Equatable {
     /// the scene's (whose emitters are then ignored), the same every frame.
     public var testEngines: [PlumeTestEngine] = []
 
-    /// The kerosene exhaust's soot at the exit over P2's photo fit (its
-    /// optical depth across the exit, `PlumeLook.Optics.sootDepth` per soot
-    /// index): 1 keeps P2's, which implies 0.39 % of the exhaust at the
-    /// exit and 0.096 % past the afterburning. For decision 4's renders (look
-    /// round 2); P4's trail takes the far field over with it.
-    public var sootScale = 1.0
     /// Decision 4: the kerosene exhaust's soot at the nozzle exit, kg per
     /// kg (`KeroseneSoot.exit` by default, 22 g/kg), which P2's plume, P4's
     /// trail and LR4's launch cloud all read through
-    /// `KeroseneSoot.surviving(pressure:exit:)`.
+    /// `KeroseneSoot.surviving(pressure:exit:)`. P2's soot depth at the
+    /// exit is its photo fit's times this over the 0.289 % the fit implies
+    /// (`PlumeLook.Optics.fitSootExit`), and the trail takes the far field
+    /// over from P2. Look round 2's `sootScale` (P2's fit times a factor)
+    /// is retired: decoding ignores its key.
     public var sootExit = KeroseneSoot.exit
 
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
         case enabled, quality, readable, model, nozzleGlow, turbulence, marchPixels, impostorPixels, jetMarchDistance, testEngines,
-             sootScale, sootExit
+             sootExit
     }
 
     public init(from decoder: Decoder) throws {
@@ -70,7 +68,6 @@ public struct PlumeSettings: Codable, Equatable {
         impostorPixels = try c.decodeIfPresent(Double.self, forKey: .impostorPixels) ?? d.impostorPixels
         jetMarchDistance = try c.decodeIfPresent(Double.self, forKey: .jetMarchDistance) ?? d.jetMarchDistance
         testEngines = try c.decodeIfPresent([PlumeTestEngine].self, forKey: .testEngines) ?? []
-        sootScale = try c.decodeIfPresent(Double.self, forKey: .sootScale) ?? d.sootScale
         sootExit = try c.decodeIfPresent(Double.self, forKey: .sootExit) ?? d.sootExit
     }
 }
