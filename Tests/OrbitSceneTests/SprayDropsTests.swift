@@ -48,10 +48,13 @@ final class SprayDropsTests: XCTestCase {
     // A drop sits at its psychrometric temperature: ASHRAE's thermodynamic
     // wet bulb (Handbook of Fundamentals 2017, ch. 1, eq. 35, with
     // Hyland and Wexler's saturation, eq. 6) at hot dry bulbs, 70-80 °C at
-    // sea level, less the Lewis number's share: a drop's heat and vapour
-    // diffuse (K against ρ c_p D_v, about 0.86), so it sits 2.5-3.5 K below
-    // the thermodynamic wet bulb, which assumes them equal. Rogers and Yau's
-    // linearised rate would put it 15-20 K above.
+    // sea level, less the Lewis number's share. A drop's heat diffuses a
+    // little slower than its vapour (K against ρ c_p D_v, Le about 0.85),
+    // which the adiabatic saturation that ASHRAE's wet bulb is leaves out,
+    // so the drop sits about 1 K below it (0.8-1.0 K). The vapour densities
+    // at the two temperatures in place of the mass fractions would put it
+    // a further 1.8 K below, and Rogers and Yau's linearised rate 15-20 K
+    // above.
     func testDropSitsAtItsWetBulb() {
         let p = 101_325.0
         func hylandWexler(_ t: Double) -> Double {
@@ -76,10 +79,44 @@ final class SprayDropsTests: XCTestCase {
             let ashrae = wetBulb(t, humidityRatio: w)
             print(String(format: "dry bulb %.0f °C, %.0f g/kg: the drop at %.2f °C, ASHRAE's wet bulb %.2f °C", t,
                          w * 1_000, drop, ashrae))
-            XCTAssertLessThan(drop, ashrae, "below it: Le < 1")
-            XCTAssertGreaterThan(drop, ashrae - 3.5)
+            XCTAssertLessThan(drop, ashrae - 0.5, "below it: Le < 1")
+            XCTAssertGreaterThan(drop, ashrae - 1.5, "by the Lewis number's share alone")
         }
         XCTAssertEqual(SprayDrops.dropTemperature(temperature: 300, pressure: p, saturation: 1), 300, accuracy: 1e-9)
+    }
+
+    // Above water's critical point (647.096 K), where its saturation
+    // pressure stops rising: the clouds' first seconds after ignition, at
+    // up to about 1,300 K. The drop stays below the air and below boiling,
+    // at the root a bisection of the same surface balance finds (Newton's
+    // method from the air's temperature would climb to a false root near
+    // 1,330 K, where L(x) = 0), and its life runs on smoothly through
+    // 647 K.
+    func testDropStaysBelowBoilingInHotAir() {
+        let p = 101_325.0, boiling = SprayDrops.boilingTemperature(pressure: p)
+        XCTAssertEqual(boiling, 373.12, accuracy: 0.05, "Wagner and Pruss's 373.124 K at 101,325 Pa")
+        XCTAssertEqual(MoistAir.saturationPressure(boiling), p, accuracy: 1e-6 * p)
+        for t in [650.0, 800, 1_000, 1_254, 1_500] {
+            for e in [2_000.0, 10_000, 30_000] {
+                let s = e / MoistAir.saturationPressure(t)
+                let drop = SprayDrops.dropTemperature(temperature: t, pressure: p, saturation: s)
+                XCTAssertLessThan(drop, t)
+                XCTAssertLessThanOrEqual(drop, boiling)
+                var lo = 150.0, hi = boiling
+                for _ in 0..<100 {
+                    let m = 0.5 * (lo + hi)
+                    if SprayDrops.surfaceBalance(m, temperature: t, pressure: p, vapourPressure: e) > 0 { lo = m } else { hi = m }
+                }
+                XCTAssertEqual(drop, 0.5 * (lo + hi), accuracy: 1e-6, "\(t) K, \(e) Pa")
+                XCTAssertLessThan(SprayDrops.squaredDiameterRate(diameter: 100e-6, temperature: t, pressure: p,
+                                                                 saturation: s), 0, "it evaporates")
+            }
+        }
+        let below = SprayDrops.squaredDiameterRate(diameter: 100e-6, temperature: 646, pressure: p,
+                                                   saturation: 10_000 / MoistAir.saturationPressure(646))
+        let above = SprayDrops.squaredDiameterRate(diameter: 100e-6, temperature: 648, pressure: p,
+                                                   saturation: 10_000 / MoistAir.saturationPressure(648))
+        XCTAssertEqual(above / below, 1, accuracy: 0.02, "no jump at the critical point")
     }
 
     // The clouds' water is conserved: what the spray loses to evaporation
@@ -156,20 +193,24 @@ final class SprayDropsTests: XCTestCase {
     // The veil: the clouds near the pad hold liquid water from the start,
     // the deluge's spray, while it feeds them and for the seconds its drops
     // last after (100 µm drops in clouds tens of kelvin above the air: two
-    // or three seconds). A chord's depth of 0.05 or more through the
-    // trench's cloud from its first second: 0.10-0.17, a faint veil, far
-    // from opaque, which would take drops of the Shuttle's 300 µm with all
-    // the water atomised (the depth goes as the share times the diameter).
-    // The deck's cloud, small while the deck's 50,000 gpm feed it, is deeper
-    // in its first seconds, about 2, and keeps a veil while it is fed.
-    // Printed for the trench's north cloud and the deck's.
+    // or three seconds). The trench's cloud is born dense, small where the
+    // exhaust first meets the deluge's water (a chord's depth of about 5 at
+    // 11 m across, T−2.5 s), and thins within a second as it grows and its
+    // gas, above water's critical point, evaporates the drops in a tenth of
+    // a second or so. From T+0 s it is a faint veil, 0.11-0.18, far from
+    // opaque, which would take drops of the Shuttle's 300 µm with all the
+    // water atomised (the depth goes as the share times the diameter). The
+    // deck's cloud, small while the deck's 50,000 gpm feed it, is deeper in
+    // its first seconds, about 2, and keeps a veil (0.05 or more) while it
+    // is fed. From the first command, printed for the trench's north cloud
+    // and the deck's.
     func testTheVeil() {
         let zero = GroundCloudFieldTests.zero
         var c = GroundCloud(origin: GroundCloudFieldTests.start)
         var veil: [String: (first: Double?, last: Double?)] = [:]
-        var peak: [String: (depth: Double, time: Double)] = [:]
+        var peak: [String: (depth: Double, time: Double)] = [:], fromZero: [String: Double] = [:]
         var lines: [String] = []
-        var t = -2.0
+        var t = ((GroundCloudFieldTests.start - zero) * 2).rounded(.up) / 2
         while t <= 60 {
             c.advance(to: zero + t, sources: { GroundCloudFieldTests.sources(at: $0, zero: zero) },
                       air: GroundCloudFieldTests.air, deckHeight: GroundCloudFieldTests.deck,
@@ -184,24 +225,26 @@ final class SprayDropsTests: XCTestCase {
                 if opaque { v.last = t }
                 veil[key] = v
                 if x.spray > (peak[key]?.depth ?? 0) { peak[key] = (x.spray, t) }
+                if t >= 0 { fromZero[key] = max(fromZero[key] ?? 0, x.spray) }
                 line += String(format: " %@ spray τ %.3f (D %.0f µm) condensate τ %.1f", key, x.spray,
                                p.sprayDiameter * 1e6, x.condensate)
             }
-            if t.truncatingRemainder(dividingBy: 2.5) == 0 { lines.append(line) }
+            if t.truncatingRemainder(dividingBy: 2.5) == 0 || t < 0 { lines.append(line) }
             t += 0.5
         }
         lines.forEach { print($0) }
         for (key, v) in veil.sorted(by: { $0.key < $1.key }) {
             print("the veil in \(key):", v.first.map { String(format: "T%+.1f s", $0) } ?? "never",
                   "to", v.last.map { String(format: "T%+.1f s", $0) } ?? "never",
-                  peak[key].map { String(format: "(at most %.3f, at T%+.1f s)", $0.depth, $0.time) } ?? "")
+                  peak[key].map { String(format: "(at most %.3f, at T%+.1f s;", $0.depth, $0.time) } ?? "(",
+                  fromZero[key].map { String(format: "%.3f from T+0 s)", $0) } ?? ")")
         }
         let trench = veil["trench(1.0)"] ?? (nil, nil)
         XCTAssertNotNil(trench.first, "the trench's cloud holds the spray")
         XCTAssertLessThan(trench.first ?? .infinity, 1, "from the start")
         XCTAssertGreaterThan(trench.last ?? -.infinity, 20, "while the deluge feeds it")
         XCTAssertLessThan(trench.last ?? .infinity, 30, "and its drops' seconds after")
-        XCTAssertLessThan(peak["trench(1.0)"]?.depth ?? .infinity, 0.5, "faint")
+        XCTAssertLessThan(fromZero["trench(1.0)"] ?? .infinity, 0.5, "faint once it has grown")
         let deck = veil["deck"] ?? (nil, nil)
         XCTAssertNotNil(deck.first, "the deck's cloud holds the spray")
         XCTAssert((4...10).contains(deck.first ?? 0), "once the jets meet the deck")

@@ -921,9 +921,9 @@ public struct GroundCloudField: Equatable {
             p.soot = f.soot * t * k.soot
             p.heat = f.heat * t * k.heat
             // The jets carry no spray: the atomised share is what reaches
-            // the clouds (`SprayDrops`), the jets' gas, about 1,000 K above
-            // the air near the exits, evaporating a 100 µm drop in
-            // milliseconds. The cloud keeps all of it.
+            // the clouds, fed to them as fresh drops, its passage through
+            // the jets not modelled (`SprayDrops`, L). The cloud keeps all
+            // of it.
             cloud.exhaust -= p.exhaust
             cloud.water -= p.water
             cloud.smoke -= p.smoke

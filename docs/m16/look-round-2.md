@@ -246,7 +246,7 @@ condensate study: "Yes, all three".
 
 Franz, 2026-11-28, on the spray's faint veil: "Yes, defer it".
 
-13. Unmixed steam: deferred. The sourced spray gives the near-pad cloud a veil, not an opaque one: a chord's depth of 0.10-0.17 through a trench cloud from T+0 to T+22 s, and through the deck's cloud 2.3 at T+7 s, falling to 0.7 by T+20 s. Franz decided on the figures before #115's review, about 0.1 and at most 0.6; the review's fixes (the exact evaporation, and the clouds keeping their spray) moved them. Franz judges it against the pad in the app, with LR4's pass, the white trench jets and the spray, before deciding.
+13. Unmixed steam: deferred. The sourced spray gives the near-pad cloud a veil, not an opaque one: a chord's depth of 0.11-0.18 through a trench cloud from T+0 to T+22.5 s (about 5 for the half second after it is born, 11 m across, at T−2.5 s), and through the deck's cloud 2.3 at T+7 s, falling to 0.8 by T+20 s. Franz decided on the figures before #115's review, about 0.1 and at most 0.6; the review's fixes (the exact evaporation, the clouds keeping their spray, and the drops' temperature bracketed below boiling in the hottest gas) moved them. Franz judges it against the pad in the app, with LR4's pass, the white trench jets and the spray, before deciding.
 
 ## 6. Risks and later
 

@@ -19,21 +19,31 @@ import OrbitCore
 ///   was atomised and did not enter the cloud, and assumes it all vaporised
 ///   for its mass balance; TP-2258 calls the division between the cloud's
 ///   water, its vapour and the near field's fallout "under study". The share
-///   is what reaches the clouds: the jets carry none (in their gas, about
-///   1,000 K above the air near the exits, a 100 µm drop lasts milliseconds).
+///   is what reaches the clouds: `GroundCloud` hands it to them as fresh
+///   drops where they are fed, and the jets carry none. Their passage
+///   through the jets is not modelled (L): in the jets' gas, about 1,000 K
+///   above the air near the exits, fresh drops would last a few tens of
+///   milliseconds, so the share stands for the water atomised where the
+///   jets have spent their heat.
 /// - **Their evaporation** is a drop's at its psychrometric temperature T_r,
 ///   where the heat conducted in balances the latent heat its evaporation
-///   takes: K_a (T − T_r) = L(T_r) D_v (ρ_vs(T_r) − ρ_v), solved by Newton's
-///   method (the wet bulb, not Rogers and Yau's eq. 7.18, which linearises
-///   the saturation curve about the air's temperature and in the clouds'
-///   350-400 K puts the drop at half its depression below it); then d(D²)/dt
-///   = 8 f D_v (ρ_v − ρ_vs(T_r))/ρ_w. f is the ventilation of a drop falling
-///   at its terminal speed (Pruppacher and Klett 1997, eqs. 13-60 and
-///   13-61), the same for heat (L); the air's conductivity and vapour
-///   diffusivity are theirs (eqs. 13-18a and 13-3) at the air's temperature
-///   (L: not the film's, nor Stefan's flow, about 10 % on the lives); the
-///   terminal speeds Gunn and Kinzer's (1949, H). In a cloud of saturation
-///   ratio S above 1 they grow.
+///   takes: K_a (T − T_r) = L(T_r) ρ D_v (Y_s(T_r) − Y), Y the vapour's mass
+///   fraction and Y_s at the surface's saturation; then d(D²)/dt = 8 f ρ D_v
+///   (Y − Y_s(T_r))/ρ_w. It is the wet bulb, solved exactly (not Rogers and
+///   Yau's eq. 7.18, which linearises the saturation curve about the air's
+///   temperature and in the clouds' 350-400 K puts the drop at half its
+///   depression), and in mass fractions (not the vapour densities at the
+///   two temperatures, which overstate the surface's vapour by T/T_r, 1.13
+///   across 40 K, putting the drop 1.8 K too cold and its rate about 5 %
+///   high).
+///   Its root is bracketed below the boiling point, which keeps it off a
+///   false root above water's critical point. f is the ventilation of a
+///   drop falling at its terminal speed (Pruppacher and Klett 1997, eqs.
+///   13-60 and 13-61), the same for heat (L); the air's conductivity and
+///   vapour diffusivity are theirs (eqs. 13-18a and 13-3), with its density,
+///   at the air's temperature (L: not the film's, nor Stefan's flow, about
+///   10 % on the lives); the terminal speeds Gunn and Kinzer's (1949, H). In
+///   a cloud of saturation ratio S above 1 they grow.
 /// - **Their extinction** is geometric (Q = 2): 3/(ρ_w D) a kilogram, 30
 ///   m²/kg at 100 µm; their albedo 1, their asymmetry a large drop's, 0.87
 ///   (Hansen and Travis 1974, M).
@@ -103,37 +113,87 @@ public enum SprayDrops {
         return x < 1.4 ? 1 + 0.108 * x * x : 0.78 + 0.308 * x
     }
 
-    /// A drop's psychrometric temperature, K, in air at `t` K and `p` Pa of
-    /// saturation ratio `s` over water: where K_a (T − T_r) = L(T_r) D_v
-    /// (ρ_vs(T_r) − ρ_v), ρ_vs = e_s/(R_v T) and ρ_v = S e_s(T)/(R_v T), by
-    /// Newton's method from the air's temperature (as `MoistAir.adjust`).
-    public static func dropTemperature(temperature t: Double, pressure p: Double, saturation s: Double) -> Double {
-        let rv = vapourConstant, k = conductivity(t), dv = diffusivity(t, pressure: p)
-        let vapour = s * MoistAir.saturationPressure(t) / (rv * t)
-        func balance(_ x: Double) -> Double {
-            k * (t - x) - MoistAir.latentHeat(x) * dv * (MoistAir.saturationPressure(x) / (rv * x) - vapour)
+    /// The vapour's partial pressure in air at `t` K and `p` Pa of
+    /// saturation ratio `s` over water (as `GroundCloud` takes it, against
+    /// `MoistAir.saturationPressure`), at most `p`.
+    static func vapourPressure(temperature t: Double, pressure p: Double, saturation s: Double) -> Double {
+        min(max(s, 0) * MoistAir.saturationPressure(t), p)
+    }
+
+    /// ρ D_v, kg/(m s): the moist air's density at its temperature, times
+    /// the vapour's diffusivity.
+    static func densityDiffusivity(temperature t: Double, pressure p: Double, vapourPressure e: Double) -> Double {
+        ((p - e) / MoistAir.dryGasConstant + e / vapourConstant) / t * diffusivity(t, pressure: p)
+    }
+
+    /// Where water boils at `p` Pa, K: e_s = p, by bisection up to its
+    /// critical point (647.096 K, above which e_s holds at its critical
+    /// pressure).
+    public static func boilingTemperature(pressure p: Double) -> Double {
+        let critical = 647.096
+        var lo = 123.0, hi = critical
+        guard MoistAir.saturationPressure(hi - 1e-9) > p else { return critical }
+        for _ in 0..<60 {
+            let m = 0.5 * (lo + hi)
+            if MoistAir.saturationPressure(m) < p { lo = m } else { hi = m }
         }
-        var x = t
-        for _ in 0..<50 {
-            let h = 1e-3, slope = (balance(x + h) - balance(x - h)) / (2 * h)
-            guard slope != 0 else { break }
-            let step = balance(x) / slope
-            x -= step
-            if abs(step) < 1e-9 { break }
+        return 0.5 * (lo + hi)
+    }
+
+    /// The heat balance at a drop's surface at `x` K, W/m² over the drop's
+    /// common transfer factor: the heat conducted in less the latent heat
+    /// its evaporation takes, K_a (T − x) − L(x) ρ D_v (Y_s(x) − Y), with Y
+    /// the vapour's mass fraction (`MoistAir.specificHumidity`), Y_s(x) at
+    /// the surface's saturation.
+    static func surfaceBalance(_ x: Double, temperature t: Double, pressure p: Double,
+                               vapourPressure e: Double) -> Double {
+        conductivity(t) * (t - x) - MoistAir.latentHeat(x) * densityDiffusivity(temperature: t, pressure: p,
+                                                                                  vapourPressure: e)
+            * (MoistAir.specificHumidity(vapourPressure: MoistAir.saturationPressure(x), pressure: p)
+               - MoistAir.specificHumidity(vapourPressure: e, pressure: p))
+    }
+
+    /// A drop's psychrometric temperature, K, in air at `t` K and `p` Pa of
+    /// saturation ratio `s` over water: the root of `surfaceBalance`,
+    /// bracketed between 150 K, where the balance is positive, and the air's
+    /// temperature or water's boiling point at `p`, whichever is lower
+    /// (above the air's if it is supersaturated): Newton's method from the
+    /// top, bisecting where a step leaves the bracket. The bracket keeps it
+    /// off the false root above water's critical point, where e_s stops
+    /// rising and L(x) = 0 near 1,330 K. Where the heat conducted in exceeds
+    /// what the drop's evaporation at boiling takes, it boils.
+    public static func dropTemperature(temperature t: Double, pressure p: Double, saturation s: Double) -> Double {
+        let e = vapourPressure(temperature: t, pressure: p, saturation: s)
+        func balance(_ x: Double) -> Double { surfaceBalance(x, temperature: t, pressure: p, vapourPressure: e) }
+        var lo = min(150.0, t)
+        var hi = MoistAir.saturationPressure(t) < p && s <= 1 ? t : boilingTemperature(pressure: p)
+        var x = hi, f = balance(x)
+        guard f < 0, lo < hi else { return hi }
+        for _ in 0..<100 {
+            let h = 1e-3, a = max(x - h, lo), b = min(x + h, hi)
+            let slope = (balance(b) - balance(a)) / (b - a)
+            var next = slope < 0 ? x - f / slope : .nan
+            if !(next > lo && next < hi) { next = 0.5 * (lo + hi) }
+            let step = next - x
+            x = next
+            f = balance(x)
+            if f == 0 || abs(step) < 1e-9 { break }
+            if f > 0 { lo = x } else { hi = x }
         }
         return x
     }
 
     /// d(D²)/dt of a drop of diameter `d`, m²/s, in air at `t` K and `p` Pa
-    /// of saturation ratio `s` over water: 8 f D_v (ρ_v − ρ_vs(T_r))/ρ_w at
+    /// of saturation ratio `s` over water: 8 f ρ D_v (Y − Y_s(T_r))/ρ_w at
     /// its psychrometric temperature, negative while it evaporates.
     public static func squaredDiameterRate(diameter d: Double, temperature t: Double, pressure p: Double,
                                            saturation s: Double) -> Double {
-        let rv = vapourConstant, tr = dropTemperature(temperature: t, pressure: p, saturation: s)
-        let vapour = s * MoistAir.saturationPressure(t) / (rv * t)
-        let surface = MoistAir.saturationPressure(tr) / (rv * tr)
-        return 8 * ventilation(diameter: d, temperature: t, pressure: p) * diffusivity(t, pressure: p)
-            * (vapour - surface) / waterDensity
+        let e = vapourPressure(temperature: t, pressure: p, saturation: s)
+        let tr = dropTemperature(temperature: t, pressure: p, saturation: s)
+        let surface = MoistAir.specificHumidity(vapourPressure: MoistAir.saturationPressure(tr), pressure: p)
+        return 8 * ventilation(diameter: d, temperature: t, pressure: p)
+            * densityDiffusivity(temperature: t, pressure: p, vapourPressure: e)
+            * (MoistAir.specificHumidity(vapourPressure: e, pressure: p) - surface) / waterDensity
     }
 
     /// Drops of mass-mean diameter `d` evaporated (or grown) for `dt` s in
