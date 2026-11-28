@@ -404,7 +404,9 @@ final class LaunchEffectsTests: XCTestCase {
     ///   shear).
     /// - T+170 s, after CECO and OECO, and on to T+450 s: a rebuild has the
     ///   frames' pad clouds and trail, the S-IC's flow taken from the
-    ///   journal's cutoffs; the frames' nodes are drawn every frame.
+    ///   journal's cutoffs, and the ground cloud's exhaust within 5 % (by
+    ///   T+450 s the spent S-IC is low far downrange, so its climb must not
+    ///   bound the rebuilt one); the frames' nodes are drawn every frame.
     func testFlightAndRebuiltHistories() throws {
         let (sim, camera) = try open()
         let run = Run(sim, camera)
@@ -509,6 +511,16 @@ final class LaunchEffectsTests: XCTestCase {
             late.frame()
             let again = try trail(late, axes: axes)
             print("LaunchEffectsTests: trail nodes at \(label): frames \(framedTrail.count), rebuilt \(again.count)")
+            // The ground cloud re-advanced from the first command takes the
+            // exhaust the frames' did, on the rebuilt climb: not the S-IC's
+            // whole burn once the spent stage is low far downrange.
+            if let framedCloud = run.effects.cloud, let rebuiltCloud = late.effects.cloud {
+                let framedExhaust = framedCloud.lobes.reduce(0.0) { $0 + $1.exhaust }
+                let rebuiltExhaust = rebuiltCloud.lobes.reduce(0.0) { $0 + $1.exhaust }
+                print(String(format: "LaunchEffectsTests: ground cloud at %@: frames %.0f t of exhaust, rebuilt %.0f t",
+                             label, framedExhaust / 1_000, rebuiltExhaust / 1_000))
+                XCTAssertEqual(rebuiltExhaust, framedExhaust, accuracy: 0.05 * framedExhaust, "\(label): the ground cloud's exhaust")
+            }
             XCTAssertEqual(Double(again.count), Double(framedTrail.count), accuracy: 0.05 * Double(framedTrail.count), label)
             try compareTrails(framedTrail, again, heights: heights, tolerance: 700, label)
         }

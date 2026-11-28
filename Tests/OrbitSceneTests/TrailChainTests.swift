@@ -126,14 +126,14 @@ final class TrailChainTests: XCTestCase {
     }
 
     /// Nodes one spacing apart along the jet at the joint, laid in order,
-    /// at T+15 and 60 s: through the air (the ground chord between two less
+    /// at T+30 and 60 s: through the air (the ground chord between two less
     /// the wind's drift between their epochs, as the wind carries them all)
     /// spacing V / (V + u) apart, u the jet's excess, along their tangent.
     func testNodesAreSpacedAlongThePathThroughTheAir() throws {
-        for t in [15.0, 60] {
+        for t in [30.0, 60] {
             let s = try XCTUnwrap(Self.fine.first { $0.t == t })
             let recent = s.framed.filter { s.now - $0.laid < 10 }
-            XCTAssertGreaterThan(recent.count, t < 30 ? 3 : 20)
+            XCTAssertGreaterThan(recent.count, 20)
             var ground = 0.0
             for (a, b) in zip(recent, recent.dropFirst()) {
                 XCTAssertGreaterThan(b.laid - a.laid, 0)
@@ -151,7 +151,9 @@ final class TrailChainTests: XCTestCase {
         }
     }
 
-    /// The head at T+3, 8, 15, 30, 60 and 120 s: the nodes laid this second
+    /// The head at T+30, 60 and 120 s (none at T+3, 8 and 15 s: the exits
+    /// below the deck, then the ground cloud holding the exhaust, the
+    /// fountain bringing it all back to the pad): the nodes laid this second
     /// carry the frame's own hand-over (its column, so P2's width at the
     /// joint, and its window); as it finishes crossing the window, fully in,
     /// it is as wide as P2's own field where its fade ends (x + w), within
@@ -163,7 +165,7 @@ final class TrailChainTests: XCTestCase {
         for s in Self.fine where s.t != 75 && s.phase == 0 {
             let newest = s.framed.filter { s.now - $0.laid < 1 }
             guard let head = s.head, let column = head.column, !newest.isEmpty else {
-                print("TrailChainTests: T+\(s.t) s: no node yet (below the deck)")
+                print("TrailChainTests: T+\(s.t) s: no node yet (below the deck, or the ground cloud's)")
                 continue
             }
             let n = try XCTUnwrap(newest.last)
@@ -182,7 +184,7 @@ final class TrailChainTests: XCTestCase {
                          s.t, width, crossed.startWidth, p2, crossed.fadeIn, crossed.window, s.framed.count))
             checked += 1
         }
-        XCTAssertGreaterThanOrEqual(checked, 4)
+        XCTAssertGreaterThanOrEqual(checked, 3)
     }
 
     /// The joint seen side-on along the axis, as drawn, from 2.5σ before

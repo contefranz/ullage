@@ -144,6 +144,9 @@ public final class LaunchEffects: EffectProducer {
         /// (`LiftoffRise`).
         var release: LiftoffRise.Release? { ignition.record?.plan.controlledRelease }
         let programStart: Double
+        /// The last frame's climb of this vehicle (nil on a rebuilt history
+        /// or a new vessel), for `climb`.
+        let previousClimb: Double?
 
         func range(_ t: Epoch) -> Double { countdown.rangeTime(at: t) }
     }
@@ -281,11 +284,12 @@ public final class LaunchEffects: EffectProducer {
         let from = last.map { min($0.epoch, now) } ?? (ignition.firstCommand.map { min($0, now) } ?? now)
         guard now > from || rebuilt else { return }
         let toAnchor = body.orientation.icrfToBody * site.orientation
+        let previousClimb = last?.vessel == vehicle.vessel.id ? last?.climb : nil
         var c = Context(frame: f, site: site, body: body, countdown: countdown, ignition: ignition,
                         firstMotion: firstMotion, windowStart: windowStart, now: now, from: from, rebuilt: rebuilt,
                         vehicle: vehicle, toAnchor: toAnchor, anchor: nil,
-                        programStart: LiftoffRise.programStart(release: ignition.record?.plan.controlledRelease))
-        let previousClimb = last?.vessel == vehicle.vessel.id ? last?.climb : nil
+                        programStart: LiftoffRise.programStart(release: ignition.record?.plan.controlledRelease),
+                        previousClimb: previousClimb)
         if open, now - windowStart < Self.cloudWindow + ParticleLifetimes.groundCloud.upperBound {
             if now - windowStart < Self.padWindow + ParticleLifetimes.padExhaust.upperBound {
                 ignitionFlashes(&c, m)
@@ -378,7 +382,11 @@ public final class LaunchEffects: EffectProducer {
     /// The exits' climb at `t`: none before first motion; between the last
     /// frame's and this one's linearly; on a rebuilt history, uniformly
     /// accelerated from first motion: through this frame's climb while the
-    /// pitch program has not started, at `LiftoffRise`'s acceleration after.
+    /// pitch program has not started, at `LiftoffRise`'s acceleration after,
+    /// at most this frame's climb while the S-IC fires. Once it has stopped
+    /// the vehicle is the spent stage, coasting on far downrange and falling
+    /// back (its site height under 600 m by about T+450 s), which bounds
+    /// nothing the S-IC laid.
     func climb(_ c: Context, _ t: Epoch, previous: Double?) -> Double {
         guard t > c.firstMotion else { return 0 }
         let now = c.vehicle.climb
@@ -391,7 +399,8 @@ public final class LaunchEffects: EffectProducer {
             let u = tau / max(d, 1e-9)
             return now * u * u
         }
-        return min(now, LiftoffRise.rise(after: tau, release: c.release))
+        let rise = LiftoffRise.rise(after: tau, release: c.release)
+        return c.vehicle.flow > 0.05 ? min(now, rise) : rise
     }
 
     /// Emits the particles a source gives over `start`...`end` (by default

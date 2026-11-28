@@ -157,8 +157,9 @@ public final class TrailChain {
             guard p.dot(up) > 0, h < ExhaustTrail.ceiling else { continue }
             let flow = owner.flow(c, t)
             guard flow > 0.005 else { continue }
-            // What the ground cloud does not take (`LaunchEffects.sources`).
-            let exits = PadExhaust.exitHeightOnPad + owner.climb(c, t, previous: nil)
+            // What the ground cloud does not take (`LaunchEffects.sources`,
+            // on the same climb).
+            let exits = PadExhaust.exitHeightOnPad + owner.climb(c, t, previous: c.previousClimb)
             let share = 1 - PadExhaust.reaching(height: exits, flowFraction: max(flow, 1e-3))
             guard share >= Self.leastShare else { continue }
             // The path's velocity through the air, from the curve either
