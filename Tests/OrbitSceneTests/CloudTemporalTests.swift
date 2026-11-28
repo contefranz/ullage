@@ -115,6 +115,49 @@ final class CloudTemporalTests: XCTestCase {
         XCTAssertEqual(centre[0], field(12, 7)[0], accuracy: 1e-12)
     }
 
+    /// The weather along a ray against the map's bilinear field (a grid of
+    /// unrelated values at its 0.25° spacing, the worst case): the planes
+    /// interpolated 8 km apart depart by under 4 % of the grid's spread in
+    /// RMS and 16 % at the 99th percentile; held 4 km apart, as the march
+    /// fetched them before, by about three times as much, in steps.
+    func testWeatherAlongARayAgainstTheBilinearField() {
+        let d = 27_800.0, n = 48
+        var rng = TemporalRandom(seed: 11)
+        // Unit-spread grid values (a sum of uniforms, close to normal).
+        let grid = (0..<(n * n)).map { _ in (0..<12).reduce(-6.0) { s, _ in s + rng.unit() } }
+        func field(_ x: Double, _ y: Double) -> Double {
+            let i = Int((x / d).rounded(.down)), j = Int((y / d).rounded(.down))
+            let u = x / d - Double(i), v = y / d - Double(j)
+            func g(_ a: Int, _ b: Int) -> Double { grid[b * n + a] }
+            return g(i, j) * (1 - u) * (1 - v) + g(i + 1, j) * u * (1 - v) + g(i, j + 1) * (1 - u) * v + g(i + 1, j + 1) * u * v
+        }
+        func errors(segment: Double, held: Bool) -> (rms: Double, p99: Double) {
+            var e: [Double] = []
+            for _ in 0..<1_500 {
+                let x0 = (5 + 30 * rng.unit()) * d, y0 = (5 + 30 * rng.unit()) * d, a = 2 * Double.pi * rng.unit()
+                let dx = cos(a), dy = sin(a), first = segment * rng.unit()
+                for k in 0..<40 {
+                    let s = first + Double(k) * 300
+                    let start = (s / segment).rounded(.down) * segment
+                    let p0 = field(x0 + dx * start, y0 + dy * start)
+                    let p1 = field(x0 + dx * (start + segment), y0 + dy * (start + segment))
+                    let estimate = held ? p0 : p0 + (p1 - p0) * (s - start) / segment
+                    e.append(abs(estimate - field(x0 + dx * s, y0 + dy * s)))
+                }
+            }
+            e.sort()
+            return ((e.reduce(0) { $0 + $1 * $1 } / Double(e.count)).squareRoot(), e[e.count * 99 / 100])
+        }
+        // The march's own rule, then the old one.
+        let now = errors(segment: CloudTemporal.weatherSegment, held: false), before = errors(segment: 4_000, held: true)
+        XCTAssertEqual(CloudTemporal.weatherPlane(2, 4, s: 9_000 + CloudTemporal.weatherSegment / 4, start: 9_000), 2.5)
+        print(String(format: "weather along a ray: RMS %.4f, p99 %.4f (held every 4 km: %.4f, %.4f)", now.rms, now.p99,
+                     before.rms, before.p99))
+        XCTAssertLessThan(now.rms, 0.04)
+        XCTAssertLessThan(now.p99, 0.16)
+        XCTAssertLessThan(now.rms, before.rms / 2.5)
+    }
+
     /// The read's response at half the Nyquist frequency, against the sum
     /// it stands for; and the count's decay holds the history's detail at
     /// 0.9 in steady motion, whatever the read's offset.

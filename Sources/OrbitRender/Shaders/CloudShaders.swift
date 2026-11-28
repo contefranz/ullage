@@ -1269,9 +1269,9 @@ inline CloudResult cloud_cirrus(float3 of, float3 df, float3 d, float pixelAngle
 // ------------------------------------------------------- the march ---
 
 // How far the march's weather planes are apart along a ray, m: it fetches
-// them at each end and interpolates between. Under a third of the map's
-// 28 km grid, a chord departs from the bilinear field by about 1 % of its
-// variation (4 km cost a fetch more each for no visible gain).
+// them at each end and interpolates between (CloudTemporal.weatherSegment:
+// 3 % of the map's grid spread in RMS against its bilinear field, a third
+// of the planes held every 4 km before, without their steps).
 #define CLOUD_WEATHER_SEGMENT 8000.0
 
 // The volumetric march of the low and mid layers along body direction d

@@ -84,6 +84,26 @@ public enum CloudTemporal {
 
     // MARK: The march's samples
 
+    /// How far apart along a ray the march fetches the weather's planes
+    /// (covers, base, top), m; it interpolates between them (the shader's
+    /// CLOUD_WEATHER_SEGMENT). Against the map's bilinear field (its grid
+    /// 0.25°, 28 km), with neighbouring grid values unrelated (the worst
+    /// case; ERA5's and the procedural weather's fields vary over several
+    /// cells), a ray's planes depart from it by 3.2 % of the grid's spread
+    /// in RMS, 14 % at the 99th percentile (where a chord crosses a grid
+    /// line and the field bends). Fetched every 4 km and held, as before,
+    /// they departed by 9.5 % and 31 %, in steps: bands across the view.
+    /// Interpolated every 4 km: 1.1 % and 5.5 %, a fetch more for each 8 km
+    /// (a quarter of a millisecond at the pad).
+    /// (`CloudTemporalTests.testWeatherAlongARayAgainstTheBilinearField`.)
+    public static let weatherSegment = 8_000.0
+
+    /// The weather plane at distance s along a ray from planes p0 and p1
+    /// fetched at the ends of its segment [start, start + weatherSegment].
+    public static func weatherPlane(_ p0: Double, _ p1: Double, s: Double, start: Double) -> Double {
+        p0 + (p1 - p0) * min(max((s - start) / weatherSegment, 0), 1)
+    }
+
     /// Which march of a texel this frame is: every frame's index without
     /// the checkerboard; with it, a texel is marched one frame in four, so
     /// its own count is the frame's index over four. The sub-texel point

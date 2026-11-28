@@ -287,7 +287,16 @@ march and the resolve mirror:
   step (a twelfth of the layer's depth in height) applies within 50 m of
   the layer, where a skip lands.
 - **The weather along a ray** is interpolated between its planes fetched
-  4 km apart (covers, base, top), then the layers derived from them.
+  8 km apart (covers, base, top), then the layers derived from them.
+  Against the map's bilinear field (its 0.25° grid), with neighbouring grid
+  values unrelated (the worst case: ERA5's and the procedural weather's
+  fields vary over several cells), a ray's planes depart from it by 3 % of
+  the grid's spread in RMS and 14 % at the 99th percentile, where a chord
+  crosses a grid line and the field bends; held 4 km apart, as before, by
+  9 % and 30 %, in steps (bands across the view). Interpolated 4 km apart
+  they would depart by 1.1 % and 5.5 %, for a fetch more every 8 km, a
+  quarter of a millisecond at the pad
+  (`CloudTemporalTests.testWeatherAlongARayAgainstTheBilinearField`).
 - **The sub-texel point** of march k is Halton (2, 3) at 1 + (k mod 16), so
   a texel's history integrates its footprint: 16 points, the blend's window,
   each sixteenth of the texel once across.
@@ -317,7 +326,14 @@ march and the resolve mirror:
   where the history holds content at its own stored mean depth; that depth
   on the texel's ray must reproject within one history texel of it. Where
   the two depths cannot part by a tenth of a texel at this frame's motion
-  (a still view's, the pad's), the second reprojection is the first. A still
+  (a still view's, the pad's), the second reprojection is the first. The
+  motion is the clouds' against the camera: the camera's over the Earth's
+  body and the wind's drift (`CloudAdvection.steps`, each layer's), so a
+  held camera at 5× warp under a 20 m/s wind (1.7 m a frame) still tests,
+  as the T+60 s chase does (4.3 m); a turn moves every depth alike. The
+  Sun's motion, the exposure's rescale (the history's tags) and the weather
+  map's own change move no content along the ray and do not enter it
+  (`CloudTemporalRenderTests.testParallaxBoundCountsTheCloudsMotion`). A still
   camera keeps every texel whatever the depths (no parallax); a moving one
   rejects where the history held something nearer or farther that now lies
   elsewhere. Each layer's clouds are reprojected where their wind carried

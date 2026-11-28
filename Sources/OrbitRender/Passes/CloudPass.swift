@@ -178,6 +178,12 @@ public final class CloudPass: RenderPass, HalfResEffect {
         public var scale = 2
         /// The pixel angle the hand-over to the far layer uses.
         public var footprintAngle = 0.0
+        /// The most the clouds moved against the camera since last frame (m:
+        /// the camera's motion over the body and the wind's drift) and the
+        /// march texel's angle (rad): the rejection's parallax bound
+        /// (CloudTemporal.parallax).
+        public var cloudMotion = 0.0
+        public var texelAngle = 0.0
 
         public static func == (a: Report, b: Report) -> Bool {
             a.drawn == b.drawn && a.reprojected == b.reprojected && a.motionPixels == b.motionPixels
@@ -636,7 +642,8 @@ public final class CloudPass: RenderPass, HalfResEffect {
         previous = frame
         lastFrame = Report(drawn: true, reprojected: reprojects, motionPixels: motion, mission: mission,
                            regimes: regimes, frame: frame, epoch: f.scene.clock.simTime, sunLight: u.sunLight,
-                           scale: scale, footprintAngle: Double(u.footprint.x))
+                           scale: scale, footprintAngle: Double(u.footprint.x), cloudMotion: cloudMotion,
+                           texelAngle: texelAngle)
         drawn = Drawn(frameIndex: clock.frameIndex, simTime: clock.simTime, report: lastFrame, reprojection: reprojection,
                       driftMid: driftMid, cloudMotion: cloudMotion,
                       historyValid: historyValid, reprojects: reprojects)

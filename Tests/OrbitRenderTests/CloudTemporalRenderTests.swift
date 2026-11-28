@@ -221,6 +221,50 @@ final class CloudTemporalRenderTests: XCTestCase {
         XCTAssertEqual(mean(steps.opacity) / f, 1, accuracy: 0.1)
     }
 
+    /// The rejection skips its second reprojection only where two depths
+    /// cannot part by a tenth of a texel, and the bound counts the clouds'
+    /// own motion with the camera's. A held camera on the pad at 5× warp
+    /// (the history kept below 10×) under a 20 m/s wind: the clouds drift
+    /// 1.7 m a frame, which parts a deck 2 km off from the sky by more than
+    /// a tenth of a texel, so the test runs; calm at 1×, nothing moves and
+    /// it is skipped. (The Sun's motion, the exposure's rescale and the
+    /// weather map's own change move no content along the ray: they do not
+    /// enter the bound.)
+    func testParallaxBoundCountsTheCloudsMotion() throws {
+        func held(warp: Double, wind: Double) throws -> CloudPass.Report {
+            var shot = Self.cumulusShot()
+            shot.settings.cloud.lookDev = nil
+            shot.settings.cloud.coverageModulation = 0
+            shot.settings.transparency.testBackdrop = false
+            let s = try snapper()
+            let prepared = try shot.prepare(system: s.system)
+            let (r, _) = try renderer(shot.settings, weather: try CloudRenderTests.uniformWeather(low: 0.4, eastWind: wind))
+            let target = try XCTUnwrap(OffscreenTarget(device: s.device, width: shot.width, height: shot.height))
+            var scene = shot.scene(prepared)
+            let start = scene.clock.simTime
+            for k in 0..<6 {
+                scene.clock.frameIndex = 1 + k
+                scene.clock.temporalReset = k == 0
+                scene.clock.paused = false
+                scene.clock.warp = warp
+                scene.clock.simDt = k == 0 ? 0 : warp / 60
+                scene.clock.realDt = 1.0 / 60
+                scene.clock.simTime = start + Double(k) * warp / 60
+                _ = r.renderAndWait(scene, into: target)
+            }
+            return try XCTUnwrap((r.graph.pass(named: "Clouds") as? CloudPass)?.lastFrame)
+        }
+        let windy = try held(warp: 5, wind: 20), calm = try held(warp: 1, wind: 0)
+        let deck = CloudTemporal.parallax(2_000, 1e30, motion: windy.cloudMotion, texelAngle: windy.texelAngle)
+        let still = CloudTemporal.parallax(2_000, 1e30, motion: calm.cloudMotion, texelAngle: calm.texelAngle)
+        print(String(format: "PARALLAX held at 5x under 20 m/s: %.3f m a frame, %.3f texel between 2 km and the sky; " +
+                     "calm at 1x: %.4f m, %.4f texel", windy.cloudMotion, deck, calm.cloudMotion, still))
+        XCTAssertTrue(windy.reprojected)
+        XCTAssertEqual(windy.cloudMotion, 20 * 5.0 / 60, accuracy: 0.05)
+        XCTAssertGreaterThan(deck, CloudTemporal.exactTexels, "the test runs")
+        XCTAssertLessThan(still, CloudTemporal.exactTexels, "still, it is skipped")
+    }
+
     /// The edge spread of a cloud layer's opacity: the texels part covered
     /// (0.1-0.9) over those mostly covered, a measure of the edges' width.
     static func edgeSpread(_ texels: [[Double]]) -> Double {
@@ -312,6 +356,7 @@ final class CloudTemporalRenderTests: XCTestCase {
             keptShares.append(Double(kept) / Double(max(counted, 1)))
         }
         let held = try XCTUnwrap(capture.values(.cloudLayer)).texels
+        let report = try XCTUnwrap((r.graph.pass(named: "Clouds") as? CloudPass)?.lastFrame)
         // The same instant drawn fresh, every texel marched, over two sets
         // of 64 jitters.
         var again = try XCTUnwrap(scene)
@@ -335,6 +380,12 @@ final class CloudTemporalRenderTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(Double(reprojected), 0.9 * Double(frames))
         XCTAssertGreaterThanOrEqual(leastKept, 0.9)
         XCTAssertEqual(1 / edges, 1, accuracy: 0.1)
+        // The chase's motion (the vehicle's, about 4 m a frame) parts a deck
+        // 5 km off from the sky by more than a tenth of a texel: the
+        // rejection's second reprojection runs.
+        print(String(format: "CHASE motion %.2f m a frame", report.cloudMotion))
+        XCTAssertGreaterThan(CloudTemporal.parallax(5_000, 1e30, motion: report.cloudMotion, texelAngle: report.texelAngle),
+                             CloudTemporal.exactTexels)
         // No stale clouds: the history's opacity is the fresh one's (the
         // texels the far layer took from the march drop their history; kept,
         // they faded at 1/16 a march, 20 % too opaque a second after the
