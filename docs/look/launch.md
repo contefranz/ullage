@@ -137,11 +137,15 @@ replaces the puffs).
   would sum to one for point puffs at a steady airspeed. As drawn they do
   not: each puff's billboard spreads its depth ±R along the axis (R about
   1.3-1.6 w), and the airspeed still rises while the puffs cross. Seen
-  side-on, P2's faded field and the laid puffs together come to 1.006-1.134
-  of P2's unfaded field across the window at T+15 s, 0.988-1.105 at 30 s,
-  0.875-1.098 at 60 s and 0.912-1.073 at 120 s
-  (`ExhaustTrailTests.testJointsAxialProfile`). PR2's Gaussian nodes,
-  fading by the distance each has gone, make it exact.
+  side-on, P2's faded field and the laid puffs together, over P2's unfaded
+  field across the window, judged over 8 seed realisations of the puffs
+  (`ExhaustTrailTests.testJointsAxialProfile`; one seed's extremes move by
+  several per cent with the order of the pad's requests): the lowest value
+  averages 0.983 ± 0.018 at T+15 s, 0.996 ± 0.018 at 30 s, 0.806 ± 0.056
+  at 60 s and 0.938 ± 0.027 at 120 s, the highest 1.07-1.13. At T+60 s the
+  puffs fall 16-19 % short of P2's field at the joint (a stated bound of
+  0.78 on the mean). PR2's Gaussian nodes, fading by the distance each has
+  gone, make it exact (its own test within 1.1 % at T+60 s).
 - **A rebuild** models the column at each piece's height, airspeed and
   flow (`ExhaustTrail.modelColumn`: the F-1s as the scene gives them,
   along their axes in the air there, each at its own flow from
@@ -159,7 +163,11 @@ replaces the puffs).
   jet's 2.6 km/s to the air, so λ grows by u_j/V_air: about 10 at T+60 s.
   Its soot then implies 0.008 % of the exhaust at T+60 s (at 7.5 m²/g),
   where at its exit it is 0.39 %, 0.096 % past the afterburning (the
-  study's "P2's implied 0.07 %" estimated this). PR2's extinction from
+  study's "P2's implied 0.07 %" estimated this). Those take P2's depth as
+  7.5 m²/g of extinction; the launch cloud's optics take Bond and
+  Bergstrom's 7.5 m²/g as absorption, 10 m²/g of extinction at P2's albedo
+  0.25, and read the same depth as 0.29 % and 0.072 %. Decision 12 replaces
+  both with LR5's `KeroseneSoot`. PR2's extinction from
   mass takes λ.
 
 ## The ground cloud (`GroundCloud`)

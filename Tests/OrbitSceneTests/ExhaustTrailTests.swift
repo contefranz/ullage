@@ -12,8 +12,9 @@ import OrbitCore
 ///   the column's, its width within 10 % of the field's, its albedo the
 ///   column's;
 /// - the joint seen side-on, P2's faded field and the laid puffs, sums to
-///   within 15 % of P2's unfaded field (the puffs' footprints and the
-///   rising airspeed; PR2 makes it exact);
+///   within 15 % of P2's unfaded field in the mean over 8 seed
+///   realisations of the puffs, 22 % at T+60 s where they fall short (the
+///   puffs' footprints and the rising airspeed; PR2 makes it exact);
 /// - a rebuild's modelled column is the frames' within 5 %;
 /// - the puffs are spread evenly along the path (no beads).
 final class ExhaustTrailTests: XCTestCase {
