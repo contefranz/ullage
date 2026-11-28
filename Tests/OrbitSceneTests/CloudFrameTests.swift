@@ -233,13 +233,38 @@ final class CloudFrameTests: XCTestCase {
         XCTAssertEqual(axes.north.dot(f.cameraBody.normalized), 0, accuracy: 0.004, "geodetic north is level")
     }
 
+    /// Off at 10× warp and after a reset only: motion no longer turns it
+    /// off (each texel keeps its history or not, CloudTemporal.keepsHistory).
     func testReprojectionRule() {
-        XCTAssertTrue(CloudReprojection.allowed(warp: 1, temporalReset: false, motionPixels: 0.4))
-        XCTAssertTrue(CloudReprojection.allowed(warp: 9, temporalReset: false, motionPixels: 1.5))
-        XCTAssertFalse(CloudReprojection.allowed(warp: 10, temporalReset: false, motionPixels: 0.1))
-        XCTAssertFalse(CloudReprojection.allowed(warp: 1, temporalReset: true, motionPixels: 0.1))
-        XCTAssertFalse(CloudReprojection.allowed(warp: 1, temporalReset: false, motionPixels: 1.6))
-        XCTAssertFalse(CloudReprojection.allowed(warp: 1, temporalReset: false, motionPixels: .nan))
+        XCTAssertTrue(CloudReprojection.allowed(warp: 1, temporalReset: false))
+        XCTAssertTrue(CloudReprojection.allowed(warp: 9, temporalReset: false))
+        XCTAssertFalse(CloudReprojection.allowed(warp: 10, temporalReset: false))
+        XCTAssertFalse(CloudReprojection.allowed(warp: 1, temporalReset: true))
+    }
+
+    /// A cloud carried by the wind is reprojected where it was: the drift
+    /// the advection records, taken off in last frame's axes.
+    func testReprojectionFollowsTheDrift() {
+        let lat = 28.6 * Double.pi / 180, lon = -80.6 * Double.pi / 180
+        let p0 = Ellipsoid.wgs84.bodyFixed(latitude: lat, longitude: lon, height: 900)
+        let now = CloudFrame(earth: earth(center: Mat3.rotZ(0.3).transposed * (p0 * -1), angle: 0.3))
+        // Last frame: the Earth turned a little less, the camera 4 m away.
+        let p1 = p0 + Vec3(3, -2, 1)
+        let before = CloudFrame(earth: earth(center: Mat3.rotZ(0.3 - 1e-4).transposed * (p1 * -1), angle: 0.3 - 1e-4))
+        var a = CloudAdvection(tile: 32_768)
+        a.advance(now, winds: [LayerWind(east: 12, north: -5), nil, nil], dt: 1.0 / 60)
+        let drift = a.steps[0]
+        XCTAssertEqual(drift.length, (12.0 * 12 + 25).squareRoot() / 60, accuracy: 1e-9)
+        XCTAssertEqual(a.steps[1], Vec3(0, 0, 0))
+        // A body-fixed point carried by the drift: at b now, at b - drift then.
+        let b = now.cameraBody + Vec3(4_000, 1_500, -800)
+        let p = now.icrfToBody.transposed * (b - now.cameraBody)
+        let (r, t) = now.reprojection(from: before, drift: drift)
+        let then = before.icrfToBody.transposed * (b - drift - before.cameraBody)
+        XCTAssertEqual((r * p + t - then).length, 0, accuracy: 1e-6)
+        let still = now.reprojection(from: before)
+        XCTAssertEqual((still.rotation * p + still.translation - before.icrfToBody.transposed * (b - before.cameraBody))
+            .length, 0, accuracy: 1e-6)
     }
 }
 

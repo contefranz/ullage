@@ -56,7 +56,8 @@ struct CloudUniforms {
     float4 regime;            // x: near weight, y: orbit, z: far, w: in-cloud density factor for the far layer
     float4 footprint;         // x: pixel angle (rad), y: far blend start (m), z: far blend end (m), w: global coverage modulation
     float4 checker;           // xy: this frame's checkerboard texel, z: 1 marching one texel in four, w: frame index
-    float4 lookDev;           // x: 1 a uniform homogeneous layer, y: its cover, z: its optical depth, w: 1 force far, 2 force march
+    float4 temporal;          // xy: the rays' sub-texel offset (texels, CloudTemporal), z: the jitter's rotation, w: march index
+    float4 lookDev;           // x: 1 a uniform homogeneous layer, 2 a uniform weather of noise clouds; y: its cover, z: its optical depth, w: 1 force far, 2 force march
     float4 lookDevSlab;       // x: the slab's base, y: its top (m above the ground)
     float4 target;            // xy: the march target's size, zw: frame pixels per texel
     float4 lut;               // x: LUT depths, y: cosines, z: least depth, w: ln(most / least)
@@ -83,6 +84,12 @@ struct CloudUniforms {
 inline float cloud_remap(float x, float a, float b, float c, float d) {
     return c + (x - a) / max(b - a, 1e-6) * (d - c);
 }
+
+// Look-dev: a uniform weather (either kind), and the homogeneous slab of it
+// (the far LUT's own case; the other kind draws the noise's clouds at C1's
+// extinction under one uniform weather sample, LR2's cumulus goldens).
+inline bool cloud_lookDevWeather(constant CloudUniforms &u) { return u.lookDev.x > 0.5; }
+inline bool cloud_lookDevSlab(constant CloudUniforms &u) { return u.lookDev.x > 0.5 && u.lookDev.x < 1.5; }
 
 // ------------------------------------------------- noise (CloudNoise) ---
 
@@ -763,6 +770,48 @@ struct CloudWeatherSample {
     float lowest;      // the lowest layer base with any cover here (m), 1e9 for none
 };
 
+// The weather's planes at figure point pf before the layers are derived
+// from them: the covers (the large-scale structure in) and the low base (a),
+// and the low layer's top. The march interpolates them along its rays
+// (`cloud_weatherFrom`): held for 4 km at a time, a ray's cover, base and
+// top stepped where it fetched them again, bands across the view.
+struct CloudWeatherPlanes {
+    float4 a;
+    float lowTop;
+};
+
+inline CloudWeatherPlanes cloud_weatherPlanes(float3 pf, thread const CloudTextures &t, sampler wrap, sampler weather,
+                                              constant CloudUniforms &u) {
+    CloudWeatherPlanes p;
+    if (cloud_lookDevWeather(u)) {
+        p.a = float4(u.lookDev.y, 0.0, 0.0, u.lookDevSlab.x);
+        p.lowTop = u.lookDevSlab.y;
+        return p;
+    }
+    float2 uv = cloud_weatherUV(pf, u);
+    p.a = t.weatherA.sample(weather, uv, level(0.0));
+    if (p.a.x > 0.002 || p.a.y > 0.002) { p.a.xy = cloud_structure(pf, p.a.xy, t, wrap, u); }
+    p.lowTop = t.weatherB.sample(weather, uv, level(0.0)).x;
+    return p;
+}
+
+// The layers of the weather planes p (cloud_weatherAt's rule).
+inline CloudWeatherSample cloud_weatherFrom(CloudWeatherPlanes p, constant CloudUniforms &u) {
+    CloudWeatherSample w;
+    w.a = p.a;
+    if (cloud_lookDevWeather(u)) {
+        w.lowTop = u.lookDevSlab.y;
+        w.topmost = u.lookDevSlab.y;
+        w.lowest = u.lookDevSlab.x;
+        return w;
+    }
+    bool low = p.a.x > 0.002, mid = p.a.y > 0.002;
+    w.lowTop = low ? max(p.lowTop, p.a.w + 100.0) : 0.0;
+    w.topmost = max(low ? w.lowTop : 0.0, mid ? u.layers.y : 0.0);
+    w.lowest = low ? p.a.w : (mid ? u.layers.x : 1e9);
+    return w;
+}
+
 inline CloudWeatherSample cloud_weatherAt(float3 pf, thread const CloudTextures &t, sampler wrap, sampler weather,
                                           constant CloudUniforms &u) {
     CloudWeatherSample w;
@@ -804,7 +853,7 @@ inline CloudSample cloud_density(float3 q, float h, CloudWeatherSample w, float 
     bool inLow = wa.x > 0.002 && h >= lowBase && h <= lowTop;
     bool inMid = !inLow && wa.y > 0.002 && h >= u.layers.x && h <= u.layers.y;
     if (!inLow && !inMid) { return s; }
-    if (u.lookDev.x > 0.5) {
+    if (cloud_lookDevSlab(u)) {
         // A homogeneous slab: the far LUT's own case.
         s.sigma = u.lookDev.z / (lowTop - lowBase);
         s.column = u.lookDev.z;
@@ -863,7 +912,7 @@ inline CloudSample cloud_density(float3 q, float h, CloudWeatherSample w, float 
 inline float cloud_lightDensity(float3 q, float h, CloudWeatherSample w, thread const CloudTextures &t,
                                 sampler wrap, constant CloudUniforms &u) {
     float4 wa = w.a;
-    if (u.lookDev.x > 0.5) {
+    if (cloud_lookDevSlab(u)) {
         return h >= wa.w && h <= w.lowTop ? u.lookDev.z / (w.lowTop - wa.w) : 0.0;
     }
     if (wa.x > 0.002 && h >= wa.w && h <= w.lowTop) {
@@ -1072,7 +1121,7 @@ inline CloudResult cloud_farLayer(float3 of, float3 df, float3 d, float c, float
     // them as an altostratus of optical depth 28 beside the march's 2-4,
     // a bright veil around a darker disc from orbit.
     if (layer == 1) { thickness *= cloud_table(u.columnMid, cover); }
-    float tau = u.lookDev.x > 0.5 ? u.lookDev.z : beta * u.extinction.w * thickness * u.regime.w;
+    float tau = cloud_lookDevSlab(u) ? u.lookDev.z : beta * u.extinction.w * thickness * u.regime.w;
     float4 v = cloud_slabLUT(lut, linear, 2 * layer + (below ? 1 : 0), tau, mu0, mu, u);
     // The air above the layer's top, where its light comes from.
     float top = layer == 0 ? wb.x : u.layers.y;
@@ -1219,21 +1268,25 @@ inline CloudResult cloud_cirrus(float3 of, float3 df, float3 d, float pixelAngle
 
 // ------------------------------------------------------- the march ---
 
-inline float cloud_noise(float2 p, float frame) {
-    p += 5.588238 * fmod(frame, 64.0);
-    return fract(52.9829189 * fract(dot(p, float2(0.06711056, 0.00583715))));
-}
+// How far the march's weather planes are apart along a ray, m (the map's
+// grid is 28 km): it fetches them at each end and interpolates between.
+#define CLOUD_WEATHER_SEGMENT 4000.0
 
 // The volumetric march of the low and mid layers along body direction d
 // over [t0, t1]. Through clear air it takes the base step (uniform across
 // the stretch, or growing with the distance when `near`); on meeting cloud
 // it backs off half a base step and goes on in steps of at most 0.4 optical
 // depth, so the light is integrated as finely in a thin slab as in a
-// cumulus tower.
+// cumulus tower. `jitter` (in [0, 1)) places the ray's samples: its first,
+// and its first after each skip, a jittered fraction of the step that
+// follows (CloudTemporal), so no two rays sample one lattice of heights.
+// `firstHeight`: the height of its first sample inside a layer above that
+// layer's base (m), -1 for none (the tests' measure of that lattice).
 inline CloudResult cloud_march(float3 d, float t0, float t1, bool near, float jitter,
                                thread const CloudTextures &t, texture2d<float> trans, texture2d<float> irr,
                                sampler wrap, sampler linear, sampler weather, constant CloudUniforms &u,
-                               constant EffectSlotUniforms &e) {
+                               constant EffectSlotUniforms &e, thread float &firstHeight) {
+    firstHeight = -1.0;
     CloudResult r = {float4(0.0), 1e30, 0.0, 1e30};
     int steps = int(u.march.x);
     float span = t1 - t0;
@@ -1250,9 +1303,11 @@ inline CloudResult cloud_march(float3 d, float t0, float t1, bool near, float ji
     // The last sample known to be in clear air: first contact finds the
     // cloud's edge between it and itself by bisection.
     float clear = t0;
-    // The weather, fetched again once the ray has gone 4 km (its grid is 28 km).
+    // The weather's planes at the ends of the segment the sample is in,
+    // interpolated between them.
+    CloudWeatherPlanes p0, p1;
+    float segment = -1e30;
     CloudWeatherSample w;
-    float fetchedAt = -1e30;
     for (int i = 0; i < steps * 2 && tm < t1; i++) {
         float x = (tm - t0) / max(span, 1.0);
         float empty = near ? max(2.0 * x * span / float(steps), base * 0.05) : base;
@@ -1261,18 +1316,34 @@ inline CloudResult cloud_march(float3 d, float t0, float t1, bool near, float ji
         float h = cloud_height(pf, u);
         float3 up = normalize(float3(pf.x, pf.y, pf.z * u.cameraFigure.w));
         float muUp = -dot(d, up);
-        if (abs(tm - fetchedAt) > 4000.0) {
-            w = cloud_weatherAt(pf, t, wrap, weather, u);
-            fetchedAt = tm;
+        if (tm < segment || tm > segment + CLOUD_WEATHER_SEGMENT) {
+            if (tm > segment + CLOUD_WEATHER_SEGMENT && tm <= segment + 2.0 * CLOUD_WEATHER_SEGMENT) {
+                // The next segment along: its near end is the last's far one.
+                p0 = p1;
+                segment += CLOUD_WEATHER_SEGMENT;
+            } else {
+                segment = tm;
+                p0 = cloud_weatherPlanes(pf, t, wrap, weather, u);
+            }
+            p1 = cloud_weatherPlanes(cloud_figure(d * (segment + CLOUD_WEATHER_SEGMENT), u), t, wrap, weather, u);
         }
+        float s = clamp((tm - segment) / CLOUD_WEATHER_SEGMENT, 0.0, 1.0);
+        w = cloud_weatherFrom(CloudWeatherPlanes{mix(p0.a, p1.a, s), mix(p0.lowTop, p1.lowTop, s)}, u);
         // Below every layer going down: nothing more to meet.
         if (!inCloud && muUp > 0.0 && h < w.lowest - 50.0 && h < u.layers.x) { break; }
+        // The depth of the layer the sample is in or within 50 m of (where
+        // a skip lands it).
+        float lowDepth = w.lowTop - w.a.w, midDepth = u.layers.y - u.layers.x;
+        float depth = h >= w.a.w - 50.0 && h <= w.lowTop + 50.0 ? lowDepth
+                    : (h >= u.layers.x - 50.0 && h <= u.layers.y + 50.0 ? midDepth : 1e9);
         // Outside every layer here: straight to the nearest boundary the
         // ray reaches (above them going down, below them going up), on the
         // curved Earth, at most 20 km at a time (the weather changes).
         if (!inCloud && (h > w.topmost + 50.0 || h < w.lowest - 50.0)) {
             float R = u.radii.x, skip = 20000.0;
-            float target = h > w.topmost ? w.topmost + 25.0 : w.lowest - 25.0;
+            bool landed = false;
+            bool above = h > w.topmost;
+            float target = above ? w.topmost + 25.0 : w.lowest - 25.0;
             // h(s) = h + k s + s² / 2R along the ray, k its own upward
             // cosine (muUp is the light's, towards the eye).
             float k = -muUp;
@@ -1281,11 +1352,26 @@ inline CloudResult cloud_march(float3 d, float t0, float t1, bool near, float ji
                 float sq = sqrt(disc);
                 float r0 = R * (-k - sq), r1 = R * (-k + sq);
                 float hit = r0 > 0.0 ? r0 : (r1 > 0.0 ? r1 : skip);
+                landed = hit < skip;
                 skip = min(skip, hit);
             }
-            clear = tm;
-            tm += max(empty, skip);
+            // The layer it lands by: from above the one whose top is the
+            // highest, from below the one whose base is the lowest.
+            bool low = w.a.x > 0.002;
+            float into = above ? (low && w.lowTop >= w.topmost ? lowDepth : midDepth) : (low ? lowDepth : midDepth);
+            float land = max(empty, skip);
+            float x1 = (tm + land - t0) / max(span, 1.0);
+            float emptyThere = near ? max(2.0 * x1 * span / float(steps), base * 0.05) : base;
+            // Landed 25 m outside the boundary (clear: first contact
+            // bisects from there), then a jittered fraction of the step that
+            // follows there.
+            clear = landed && skip >= empty ? tm + land : tm;
+            tm += land + jitter * min(emptyThere, max(into / 12.0 / max(abs(muUp), 0.05), 1.0));
             continue;
+        }
+        if (firstHeight < 0.0) {
+            if (h >= w.a.w && h <= w.lowTop) { firstHeight = h - w.a.w; }
+            else if (h >= u.layers.x && h <= u.layers.y) { firstHeight = h - u.layers.x; }
         }
         float detail = u.lighting.z * (1.0 - cloud_smoothstep(15000.0, 60000.0, tm));
         CloudSample c = h < 0.0 || h > u.radii.z ? CloudSample{0.0, 0.0, 0.0, -1.0}
@@ -1294,8 +1380,6 @@ inline CloudResult cloud_march(float3 d, float t0, float t1, bool near, float ji
         // down, in clear air and in cloud: a lens of altocumulus at low cover
         // is 200-280 m deep, which the orbit march's steps of 0.5-1 km hit or
         // missed by their jitter.
-        float depth = h >= w.a.w && h <= w.lowTop ? w.lowTop - w.a.w
-                    : (h >= u.layers.x && h <= u.layers.y ? u.layers.y - u.layers.x : 1e9);
         float within = min(empty, max(depth / 12.0 / max(abs(muUp), 0.05), 1.0));
         if (c.sigma <= 0.0) {
             inCloud = false;
@@ -1377,6 +1461,11 @@ inline CloudResult cloud_over(CloudResult nearer, CloudResult farther) {
 // Depths in the cloud targets: log2 of the linear (view-axis) depth in
 // half floats, CLOUD_NO_DEPTH where there is none.
 #define CLOUD_NO_DEPTH 60.0
+// The march's depth w (a ray's first height in a layer) for a texel it left
+// to the far layer: the resolve keeps no history there.
+#define CLOUD_NOT_MARCHED -2.0
+// ... and for a texel whose history fails this frame (the resolve's test).
+#define CLOUD_HISTORY_FAILS -3.0
 inline float cloud_encodeDepth(float z) { return z < 1e29 ? log2(max(z, 1.0 / 16384.0)) : CLOUD_NO_DEPTH; }
 inline float cloud_decodeDepth(float c) { return c >= CLOUD_NO_DEPTH - 0.5 ? 1e30 : exp2(c); }
 
@@ -1451,6 +1540,104 @@ inline CloudRay cloud_ray(float2 px, constant CloudUniforms &u, constant FrameUn
     return r;
 }
 
+// ------------------------------------------------- the temporal resolve ---
+// CloudTemporal's rules, line for line.
+
+struct CloudResolveUniforms {
+    float4x4 reprojection;   // camera-relative world now -> last frame's clip, the low layer's clouds (drifted with its wind)
+    float4 target;           // xy: size, zw: frame pixels per texel
+    float4 checker;          // xy: this frame's texel, z: 1 reprojecting, w: 1 history valid, -1 no march this frame
+    float4 history;          // x: the history's radiance to this frame's pre-exposure (its own pre-exposure's ratio)
+    float4 driftMid;         // added to the low layer's last-frame clip for the mid layer's clouds (their winds' drifts apart)
+    float4 up;               // xyz: the camera's up, camera-relative world; w: its height (m)
+    float4 layers;           // x: the height that parts the low layer's clouds from the mid's (m), y: the Earth's radius (m)
+};
+
+// Where last frame saw what this frame sees at depth z along this texel's
+// ray `w` (a point s along it is s m deep), in the history's texels; z at no
+// depth, as a direction. The mid layer's clouds drifted with their own wind.
+inline float2 cloud_reprojectTexel(float3 w, float z, constant CloudResolveUniforms &r, thread bool &onScreen) {
+    float4 clip;
+    if (z < 1e12) {
+        float3 p = w * z;
+        float vertical = dot(p, r.up.xyz);
+        float h = r.up.w + vertical + max(dot(p, p) - vertical * vertical, 0.0) / (2.0 * r.layers.y);
+        clip = r.reprojection * float4(p, 1.0) + (h > r.layers.x ? r.driftMid : float4(0.0));
+    } else {
+        clip = r.reprojection * float4(w, 0.0);
+    }
+    onScreen = clip.w > 0.0;
+    float2 ndc = clip.xy / max(clip.w, 1e-30);
+    return float2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * r.target.xy;
+}
+
+// The history at texel point p (texel centres at +1/2): Catmull-Rom through
+// five bilinear taps, its overshoot clamped to the taps' range.
+// `response`: the read's amplitude response at half the target's Nyquist
+// frequency, |(w1 - w3) + i (w2 - w0)| on each axis (CloudTemporal.
+// readResponse).
+inline float4 cloud_historyRead(texture2d<float> history, sampler linear, float2 p, float2 size, thread float &response) {
+
+    float2 c = floor(p - 0.5) + 0.5;
+    float2 f = p - c;
+    float2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+    float2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+    float2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+    float2 w3 = f * f * (-0.5 + 0.5 * f);
+    float2 w12 = w1 + w2;
+    float2 axes = sqrt((w1 - w3) * (w1 - w3) + (w2 - w0) * (w2 - w0));
+    response = axes.x * axes.y;
+    float2 p12 = (c + w2 / w12) / size, p0 = (c - 1.0) / size, p3 = (c + 2.0) / size;
+    float4 t0 = history.sample(linear, float2(p12.x, p0.y), level(0.0));
+    float4 t1 = history.sample(linear, float2(p0.x, p12.y), level(0.0));
+    float4 t2 = history.sample(linear, p12, level(0.0));
+    float4 t3 = history.sample(linear, float2(p3.x, p12.y), level(0.0));
+    float4 t4 = history.sample(linear, float2(p12.x, p3.y), level(0.0));
+    float4 sum = t0 * (w12.x * w0.y) + t1 * (w0.x * w12.y) + t2 * (w12.x * w12.y) + t3 * (w3.x * w12.y) + t4 * (w12.x * w3.y);
+    float total = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
+    // The overshoot clamped to the range of the five taps themselves (each
+    // a bilinear read around the point: no reads more).
+    float4 lo = min(min(min(t0, t1), min(t2, t3)), t4), hi = max(max(max(t0, t1), max(t2, t3)), t4);
+    return clamp(sum / total, lo, hi);
+}
+
+inline float3 cloud_ycocg(float3 c) {
+    return float3(0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * c.r - 0.5 * c.b, -0.25 * c.r + 0.5 * c.g - 0.25 * c.b);
+}
+
+inline float3 cloud_rgb(float3 y) { return float3(y.x + y.y - y.z, y.x + y.z, y.x - y.y - y.z); }
+
+// CloudTemporal.boxWidth: the variance box's half width in deviations (√3).
+#define CLOUD_BOX_WIDTH 1.7320508
+// CloudTemporal.leastWeight and maximumSamples.
+#define CLOUD_LEAST_WEIGHT 0.0625
+#define CLOUD_MAX_SAMPLES 15.0
+// CloudTemporal.rejectionTexels.
+#define CLOUD_REJECTION_TEXELS 1.0
+// CloudTemporal.responsePower: a read of the history multiplies its count by
+// its response to this power.
+#define CLOUD_RESPONSE_POWER 9.0
+
+// The history's texel point for a texel whose ray `w` sees its clouds at
+// depth z (or, clear, the low layer's reference shell): reprojected there,
+// then again at the history's own stored mean depth there, which must land
+// within a texel (CloudTemporal.keepsHistory). `kept` says whether it did;
+// `stored` is the history's depths read there (front, mean, entry, samples).
+inline float2 cloud_historyPoint(float3 w, float z, texture2d<float, access::read> historyDepth,
+                                 constant CloudResolveUniforms &r, thread bool &kept, thread float4 &stored) {
+    uint2 size = uint2(r.target.xy);
+    bool on1, on2;
+    float2 p1 = cloud_reprojectTexel(w, z, r, on1);
+    kept = false;
+    stored = float4(CLOUD_NO_DEPTH, CLOUD_NO_DEPTH, CLOUD_NO_DEPTH, 0.0);
+    if (!on1 || any(p1 < 0.0) || any(p1 > r.target.xy)) { return p1; }
+    stored = historyDepth.read(min(uint2(p1), size - 1u));
+    float2 p2 = cloud_reprojectTexel(w, cloud_decodeDepth(stored.y), r, on2);
+    float2 dp = p2 - p1;
+    kept = on2 && all(p2 >= 0.0) && all(p2 <= r.target.xy) && dot(dp, dp) <= CLOUD_REJECTION_TEXELS * CLOUD_REJECTION_TEXELS;
+    return p2;
+}
+
 // The march of the low and mid layers at texel gid (one in each 2x2 block
 // when reprojecting, every texel otherwise), where the far layer does not
 // take it whole. Colour: premultiplied radiance (pre-exposed), 1 - T;
@@ -1470,18 +1657,31 @@ kernel void cloud_march_kernel(texture2d<float, access::write> outColor [[textur
                                constant CloudUniforms &u [[buffer(0)]],
                                constant EffectSlotUniforms &e [[buffer(1)]],
                                constant FrameUniforms &frame [[buffer(ORBIT_BUFFER_FRAME)]],
+                               texture2d<float> blueNoise [[texture(ORBIT_TEXTURE_BLUE_NOISE)]],
+                               constant CloudResolveUniforms &r [[buffer(2)]],
+                               texture2d<float, access::read> historyDepth [[texture(13)]],
                                uint2 tid [[thread_position_in_grid]]) {
     uint2 gid = u.checker.z > 0.5 ? tid * 2u + uint2(u.checker.xy) : tid;
     if (gid.x >= uint(u.target.x) || gid.y >= uint(u.target.y)) { return; }
-    CloudRay ray = cloud_ray((float2(gid) + 0.5) * u.target.zw, u, frame);
+    // The ray through this march's sub-texel point (CloudTemporal's Halton
+    // points), so the history integrates the texel's footprint.
+    CloudRay ray = cloud_ray((float2(gid) + 0.5 + u.temporal.xy) * u.target.zw, u, frame);
     if (!ray.valid || ray.wFar >= 1.0) {
+        // Not marched: the far layer takes the texel (or the ray misses the
+        // shell). w says so, and the resolve drops the texel's history (the
+        // march's clouds were there a moment ago, the far layer's now).
         outColor.write(float4(0.0), gid);
-        outDepth.write(float4(CLOUD_NO_DEPTH), gid);
+        outDepth.write(float4(CLOUD_NO_DEPTH, CLOUD_NO_DEPTH, CLOUD_NO_DEPTH, CLOUD_NOT_MARCHED), gid);
         return;
     }
     CloudTextures t = {shape, detail, curl, weatherA, weatherB};
-    float jitter = cloud_noise(float2(gid), u.checker.w);
-    CloudResult m = cloud_march(ray.d, ray.t0, ray.t1, ray.inside, jitter, t, trans, irr, wrap, linear, weather, u, e);
+    // R1's blue noise at the thread's place in the lattice of this frame's
+    // marched texels, rotated over the texel's own marches (the uniforms'
+    // rotation is the march index's, CloudTemporal.jitter).
+    float jitter = orbit_effectJitter(tid, 0u, e, blueNoise);
+    float firstHeight;
+    CloudResult m = cloud_march(ray.d, ray.t0, ray.t1, ray.inside, jitter, t, trans, irr, wrap, linear, weather, u, e,
+                                firstHeight);
     float4 c = m.color;
     if (orbit_isNotFinite(c.rgb) || orbit_isNotFinite(c.a)) { c = float4(0.0); }
     outColor.write(float4(min(c.rgb, float3(6e4)), clamp(c.a, 0.0, 1.0)), gid);
@@ -1492,23 +1692,43 @@ kernel void cloud_march_kernel(texture2d<float, access::write> outColor [[textur
     // history, which smeared broken cloud into streaks along the motion. (The
     // slot weighs the mean by the opacity, none here.)
     float mean = m.mean < 1e29 ? m.mean : (ray.reference > 0.0 ? ray.reference : 1e30);
-    outDepth.write(float4(cloud_encodeDepth(m.front * ray.depthPerMetre), cloud_encodeDepth(mean * ray.depthPerMetre),
-                          cloud_encodeDepth(m.entry * ray.depthPerMetre), 0.0), gid);
+    float front = cloud_encodeDepth(m.front * ray.depthPerMetre), entry = cloud_encodeDepth(m.entry * ray.depthPerMetre);
+    // Reprojecting, whether this texel's history fails (cloud_historyPoint,
+    // as the resolve tests it): the texels not marched around it are
+    // clamped to the box of their four then, and read this here once. Kept,
+    // a ray that met no cloud takes the history's front and entry: an edge
+    // the history half covers keeps its depths, which the slot cuts the
+    // clouds at (without them R6's composite dropped such texels, dark dots
+    // along every edge, one marched texel in four).
+    float w4 = firstHeight;
+    if (r.checker.z > 0.5 && r.checker.w > 0.5) {
+        float2 px = (float2(gid) + 0.5) * r.target.zw;
+        float3 wr = (frame.viewToWorld * float4(orbit_viewRay(px, frame), 0.0)).xyz;
+        bool kept;
+        float4 hd;
+        cloud_historyPoint(wr, mean < 1e29 ? mean * ray.depthPerMetre : 1e30, historyDepth, r, kept, hd);
+        if (!kept) {
+            w4 = CLOUD_HISTORY_FAILS;
+        } else if (m.entry > 1e29) {
+            front = hd.x;
+            entry = hd.z;
+        }
+    }
+    outDepth.write(float4(front, cloud_encodeDepth(mean * ray.depthPerMetre), entry, w4), gid);
 }
 
-// ------------------------------------------------- the temporal resolve ---
-
-struct CloudResolveUniforms {
-    float4x4 reprojection;   // camera-relative world now -> last frame's clip
-    float4 target;           // xy: size, zw: frame pixels per texel
-    float4 checker;          // xy: this frame's texel, z: 1 reprojecting, w: 1 history valid, -1 no march this frame
-    float4 history;          // x: the history's radiance to this frame's pre-exposure (its own pre-exposure's ratio)
-};
-
-// Every texel of the march target: marched this frame, or last frame's at
-// the same body-fixed point (its colour filtered, its depths the nearest
-// texel's) clamped to the box of this frame's marched neighbours: the
-// march's clouds, kept as the history and read by the slot copy.
+// Every texel of the march target, in one dispatch (a second over the
+// target cost as much again, about 1.2 ms at 3024 x 1964 whatever it did):
+// - marched this frame: blended with its history where it keeps one
+//   (max(1/16, 1/(n + 1)) of the new sample, n the samples the history
+//   holds, less what the read blurred: CloudTemporal.blend);
+// - not marched: last frame's at the same point (the clouds' wind
+//   followed); where one of the four texels marched around it loses its
+//   history this frame, clamped to the YCoCg variance box of their new
+//   samples; without a history, their mean.
+// The march's clouds, kept as the history and read by the slot copy.
+// Depths: front, mean, entry (linear, cloud_encodeDepth), and in w the
+// samples the history holds.
 kernel void cloud_resolve(texture2d<float, access::read> fresh [[texture(10)]],
                           texture2d<float, access::read> freshDepth [[texture(11)]],
                           texture2d<float> history [[texture(12)]],
@@ -1521,91 +1741,115 @@ kernel void cloud_resolve(texture2d<float, access::read> fresh [[texture(10)]],
                           uint2 gid [[thread_position_in_grid]]) {
     uint2 size = uint2(r.target.xy);
     if (gid.x >= size.x || gid.y >= size.y) { return; }
-    bool marched = r.checker.z < 0.5 || all((gid & 1u) == uint2(r.checker.xy));
-    float4 mc, md;
     if (r.checker.w < -0.5) {
         // No march this frame (the far layer takes every texel).
-        mc = float4(0.0);
-        md = float4(CLOUD_NO_DEPTH);
-    } else if (marched) {
+        keepColor.write(float4(0.0), gid);
+        keepDepth.write(float4(CLOUD_NO_DEPTH, CLOUD_NO_DEPTH, CLOUD_NO_DEPTH, 0.0), gid);
+        return;
+    }
+    bool marched = r.checker.z < 0.5 || all((gid & 1u) == uint2(r.checker.xy));
+    bool reprojecting = r.checker.z > 0.5 && r.checker.w > 0.5;
+    float2 px = (float2(gid) + 0.5) * r.target.zw;
+    float3 w = (frame.viewToWorld * float4(orbit_viewRay(px, frame), 0.0)).xyz;
+    float4 mc, md;
+    if (marched) {
         mc = fresh.read(gid);
-        md = freshDepth.read(gid);
-        // Reprojecting, a marched texel averages with its history (the
-        // march's jitter), unless the two disagree (disocclusion).
-        if (r.checker.z > 0.5 && r.checker.w > 0.5) {
-            float2 px = (float2(gid) + 0.5) * r.target.zw;
-            float3 w = (frame.viewToWorld * float4(orbit_viewRay(px, frame), 0.0)).xyz;
-            float z = cloud_decodeDepth(md.y);
-            float4 clip = z < 1e12 ? r.reprojection * float4(w * z, 1.0) : r.reprojection * float4(w, 0.0);
-            if (clip.w > 0.0) {
-                float2 ndc = clip.xy / clip.w;
-                float2 uv = float2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
-                if (all(uv >= 0.0) && all(uv <= 1.0)) {
-                    float4 h = history.sample(linear, uv, level(0.0));
-                    // The history's radiance at this frame's pre-exposure.
-                    h.rgb *= r.history.x;
-                    if (abs(h.a - mc.a) < 0.25) { mc = mix(h, mc, 0.5); }
-                }
+        float4 fd = freshDepth.read(gid);
+        md = float4(fd.xyz, 1.0);
+        // A texel the march left to the far layer keeps no history.
+        if (reprojecting && fd.w > CLOUD_NOT_MARCHED + 0.5) {
+            bool kept;
+            float4 hd;
+            float2 hp = cloud_historyPoint(w, cloud_decodeDepth(md.y), historyDepth, r, kept, hd);
+            if (kept) {
+                float response;
+                float4 h = cloud_historyRead(history, linear, hp, r.target.xy, response);
+                h.rgb *= r.history.x;
+                // The count, less what the read blurred (CloudTemporal.samples(afterRead:)).
+                float n = max(hd.w, 0.0) * pow(response, CLOUD_RESPONSE_POWER);
+                float a = max(CLOUD_LEAST_WEIGHT, 1.0 / (n + 1.0));
+                // The mean depth weighed by each part's opacity; the front
+                // and the entry the march's (the new sample's, or where it
+                // met no cloud the history's).
+                float wh = h.a * (1.0 - a), wf = mc.a * a;
+                float zh = cloud_decodeDepth(hd.y), zf = cloud_decodeDepth(md.y);
+                float z = wh + wf > 0.0 ? (wh * min(zh, 1e12) + wf * min(zf, 1e12)) / (wh + wf) : zf;
+                md = float4(md.x, cloud_encodeDepth(z), md.z, min(n + 1.0, CLOUD_MAX_SAMPLES));
+                mc = mix(h, mc, a);
             }
         }
     } else {
-        // This frame's marched texels: this 2x2 block's and the three
-        // blocks towards this texel.
-        // Only marched texels hold this frame's march: the others are what
-        // the target last held (a pool texture's leftovers). So the block's
-        // own is kept inside the target (an odd size's last block takes the
-        // one before), and a neighbour across the edge is the block on the
-        // other side, not one clamped onto an unmarched texel.
+        // The four texels marched around this one this frame: this 2x2
+        // block's and the three blocks towards it. Only marched texels hold
+        // this frame's march (the others are what the target last held), so
+        // the block's own is kept inside the target (an odd size's last
+        // block takes the one before), and a neighbour across the edge is
+        // the block on the other side, not one clamped onto an unmarched
+        // texel.
         int2 o = int2((gid & ~1u) + uint2(r.checker.xy));
         if (o.x >= int(size.x)) { o.x -= 2; }
         if (o.y >= int(size.y)) { o.y -= 2; }
         o = max(o, int2(0));
-        uint2 own = uint2(o);
-        int2 step = int2(gid.x >= own.x ? 2 : -2, gid.y >= own.y ? 2 : -2);
-        float4 n0 = fresh.read(own);
-        float4 lo = n0, hi = n0;
-        float4 nd = freshDepth.read(own);
-        // The front and entry: the nearest of this frame's marched
-        // neighbours'. (The history's, min'd with them, only ever came
-        // nearer: three texels in four held stale entries, which flipped the
-        // slot's order of the parts along the checkerboard's rows, lines in
-        // the hand-over from orbit.)
-        float2 nearest = nd.xz;
-        int2 toward[3] = {int2(step.x, 0), int2(0, step.y), step};
-        for (int k = 0; k < 3; k++) {
-            int2 p = o + toward[k];
-            if (p.x < 0 || p.x >= int(size.x)) { p.x = o.x - toward[k].x; }
-            if (p.y < 0 || p.y >= int(size.y)) { p.y = o.y - toward[k].y; }
-            p = clamp(p, int2(0), int2(size) - 1);
-            float4 c = fresh.read(uint2(p));
-            lo = min(lo, c);
-            hi = max(hi, c);
-            nearest = min(nearest, freshDepth.read(uint2(p)).xz);
+        int2 step = int2(int(gid.x) >= o.x ? 2 : -2, int(gid.y) >= o.y ? 2 : -2);
+        int2 toward[4] = {int2(0), int2(step.x, 0), int2(0, step.y), step};
+        uint2 at[4];
+        float4 d[4];
+        // Whether one of the four loses its history this frame (the
+        // reprojection failed nearby, or the far layer took it: the march's
+        // depth w, CloudTemporal.clampsBetween).
+        bool failedNear = false;
+        for (int k = 0; k < 4; k++) {
+            int2 q = o + toward[k];
+            if (q.x < 0 || q.x >= int(size.x)) { q.x = o.x - toward[k].x; }
+            if (q.y < 0 || q.y >= int(size.y)) { q.y = o.y - toward[k].y; }
+            at[k] = uint2(clamp(q, int2(0), int2(size) - 1));
+            d[k] = freshDepth.read(at[k]);
+            failedNear = failedNear || d[k].w < CLOUD_NOT_MARCHED + 0.5;
         }
-        mc = n0;
-        md = nd;
-        if (r.checker.w > 0.5) {
-            // The point at the cloud's mean depth along this texel's ray,
-            // in last frame's view (a direction where there is no cloud).
-            float2 px = (float2(gid) + 0.5) * r.target.zw;
-            float3 w = (frame.viewToWorld * float4(orbit_viewRay(px, frame), 0.0)).xyz;
-            float z = cloud_decodeDepth(nd.y);
-            float4 clip = z < 1e12 ? r.reprojection * float4(w * z, 1.0) : r.reprojection * float4(w, 0.0);
-            if (clip.w > 0.0) {
-                float2 ndc = clip.xy / clip.w;
-                float2 uv = float2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
-                if (all(uv >= 0.0) && all(uv <= 1.0)) {
-                    float4 h = history.sample(linear, uv, level(0.0));
-                    h.rgb *= r.history.x;
-                    float4 margin = (hi - lo) * 0.1;
-                    mc = clamp(h, lo - margin, hi + margin);
-                    float4 hd = historyDepth.read(min(uint2(uv * r.target.xy), size - 1u));
-                    md = float4(nearest.x, hd.y, nearest.y, 0.0);
+        // The front and entry: the nearest of the four's. (The history's,
+        // min'd with them, only ever came nearer: three texels in four held
+        // stale entries, which flipped the slot's order of the parts along
+        // the checkerboard's rows, lines in the hand-over from orbit.)
+        float2 nearest = min(min(d[0].xz, d[1].xz), min(d[2].xz, d[3].xz));
+        md = float4(nearest.x, d[0].y, nearest.y, 0.0);
+        bool kept = false;
+        float4 h = float4(0.0);
+        if (reprojecting) {
+            float4 hd;
+            float2 hp = cloud_historyPoint(w, cloud_decodeDepth(d[0].y), historyDepth, r, kept, hd);
+            if (kept) {
+                float response;
+                h = cloud_historyRead(history, linear, hp, r.target.xy, response);
+                h.rgb *= r.history.x;
+                md = float4(nearest.x, hd.y, nearest.y, max(hd.w, 0.0) * pow(response, CLOUD_RESPONSE_POWER));
+            }
+        }
+        mc = h;
+        if (!kept || failedNear) {
+            // The four's new samples: without a history of its own, their
+            // mean; beside a failure, the box of them.
+            float4 c[4];
+            float4 sum = float4(0.0);
+            for (int k = 0; k < 4; k++) {
+                c[k] = fresh.read(at[k]);
+                sum += c[k];
+            }
+            mc = sum * 0.25;
+            if (kept) {
+                float4 m1 = float4(0.0), m2 = float4(0.0);
+                for (int k = 0; k < 4; k++) {
+                    float4 y = float4(cloud_ycocg(c[k].rgb), c[k].a);
+                    m1 += y;
+                    m2 += y * y;
                 }
+                m1 *= 0.25;
+                float4 sigma = sqrt(max(m2 * 0.25 - m1 * m1, 0.0)) * CLOUD_BOX_WIDTH;
+                float4 y = clamp(float4(cloud_ycocg(h.rgb), h.a), m1 - sigma, m1 + sigma);
+                mc = float4(cloud_rgb(y.xyz), y.w);
             }
         }
     }
-    keepColor.write(mc, gid);
+    keepColor.write(float4(max(mc.rgb, float3(0.0)), clamp(mc.a, 0.0, 1.0)), gid);
     keepDepth.write(md, gid);
 }
 
@@ -1630,7 +1874,7 @@ inline float cloud_skyColumn(float3 pf, thread const CloudTextures &t, sampler w
     CloudWeatherSample w = cloud_weatherAt(pf, t, wrap, weather, u);
     float3 c = float3(w.a.x > 0.002 ? w.a.x : 0.0, w.a.y > 0.002 ? w.a.y : 0.0,
                       u.lookDev.x > 0.5 ? 0.0 : t.weatherA.sample(weather, cloud_weatherUV(pf, u), level(0.0)).z);
-    float tauLow = u.lookDev.x > 0.5 ? u.lookDev.z
+    float tauLow = cloud_lookDevSlab(u) ? u.lookDev.z
         : u.extinction.x * u.extinction.w * max(w.lowTop - w.a.w, 0.0) * cloud_table(u.columnLow, c.x);
     float tauMid = u.extinction.y * u.extinction.w * (u.layers.y - u.layers.x) * cloud_table(u.columnMid, c.y);
     // Each layer's (1 - g) tau / 2 when cloudy.

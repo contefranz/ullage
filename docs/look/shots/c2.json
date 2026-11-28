@@ -1,8 +1,8 @@
 {
   "goldens": "lookdev",
   "shots": [
-    {"name": "c2-slab-march", "scenario": "as506-parking-orbit", "showOrbit": false,
-     "reference": "a homogeneous deck (τ 20), marched",
+    {"name": "c2-slab-march", "scenario": "as506-parking-orbit", "showOrbit": false, "settle": 32,
+     "reference": "a homogeneous deck (τ 20), marched (settled: LR2's march averages its jitter over frames)",
      "camera": {"yaw": -34.4, "pitch": 30, "distance": 70, "fov": 60},
      "settings": {"transparency": {"testBackdrop": true}, "atmosphere": {"enabled": false},
                   "post": {"exposure": {"mode": "manual", "ev100": 14}},
@@ -12,6 +12,20 @@
      "camera": {"yaw": -34.4, "pitch": 30, "distance": 70, "fov": 60},
      "settings": {"transparency": {"testBackdrop": true}, "atmosphere": {"enabled": false},
                   "post": {"exposure": {"mode": "manual", "ev100": 14}},
-                  "cloud": {"lookDev": {"cover": 1, "opticalDepth": 20}, "regime": "far"}}}
+                  "cloud": {"lookDev": {"cover": 1, "opticalDepth": 20}, "regime": "far"}}},
+    {"name": "c2-cumulus-pad", "scenario": "as506-first-motion", "showOrbit": false, "width": 960, "height": 600,
+     "settle": 32,
+     "reference": "LR2: a look-dev weather sample (low cover 0.4, base 1,000 m, top 2,500 m) from the pad, the clouds alone, 32 frames settled",
+     "camera": {"yaw": -60, "pitch": -12, "distance": 300, "fov": 50},
+     "settings": {"transparency": {"testBackdrop": true}, "atmosphere": {"enabled": false}, "particle": {"quality": "off"},
+                  "post": {"exposure": {"mode": "manual", "ev100": 14}},
+                  "cloud": {"lookDev": {"cover": 0.4, "base": 1000, "thickness": 1500, "field": true}, "regime": "march"}}},
+    {"name": "c2-cumulus-zoom", "scenario": "as506-first-motion", "showOrbit": false, "width": 960, "height": 600,
+     "settle": 32,
+     "reference": "LR2: the same cumulus zoomed (10°) from the pad, 32 frames settled",
+     "camera": {"yaw": -60, "pitch": -8, "distance": 300, "fov": 10},
+     "settings": {"transparency": {"testBackdrop": true}, "atmosphere": {"enabled": false}, "particle": {"quality": "off"},
+                  "post": {"exposure": {"mode": "manual", "ev100": 14}},
+                  "cloud": {"lookDev": {"cover": 0.4, "base": 1000, "thickness": 1500, "field": true}, "regime": "march"}}}
   ]
 }

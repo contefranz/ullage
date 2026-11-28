@@ -881,8 +881,12 @@ final class CloudRenderTests: XCTestCase {
 
     /// The regimes agree on a homogeneous slab: the march's and the far
     /// LUT's radiance over the same view, texel by texel where both cover.
+    /// The march settled (65 still frames: each texel's 16 marches through
+    /// its Halton points and jitters averaged, as the app shows it; LR2's 32
+    /// clear-air steps leave a single fresh frame's worst texel 15 % off, the
+    /// 48 before it 7 %).
     func testMarchMatchesTheFarLUTOnASlab() throws {
-        let march = try render(Self.slabShot(regime: "march"))
+        let march = try render(Self.slabShot(regime: "march"), frames: 65)
         let far = try render(Self.slabShot(regime: "far"))
         // R6's clouds layer: what the slot copy draws, the far layer and the
         // cirrus at R6's resolution over the march.

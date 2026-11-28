@@ -25,8 +25,11 @@ public struct CloudSettings: Codable, Equatable {
     /// Force a regime, for look-dev: "auto", "march" or "far".
     public var regime = "auto"
     /// The march's steps through clear air, and its light march's reach (m;
-    /// its samples are CloudLighting's).
-    public var steps = 48
+    /// its samples are CloudLighting's). 32 since LR2 (48 before): each
+    /// ray's samples are jittered through its skips and the history averages
+    /// a texel's marches, so a coarser step leaves noise the history takes
+    /// out rather than a lattice it cannot.
+    public var steps = 32
     public var lightDistance = 1_500.0
     /// The near field's reach, m.
     public var nearReach = 150_000.0
@@ -58,15 +61,22 @@ public struct CloudSettings: Codable, Equatable {
         public var opticalDepth = 20.0
         public var base = 1_000.0
         public var thickness = 1_500.0
+        /// A look-dev weather sample rather than a slab: the noise's clouds,
+        /// at C1's in-cloud extinction, under one uniform weather of this
+        /// cover, base and top everywhere (LR2's cumulus goldens); the
+        /// optical depth is then unused.
+        public var field = false
 
-        public init(cover: Double = 1, opticalDepth: Double = 20, base: Double = 1_000, thickness: Double = 1_500) {
+        public init(cover: Double = 1, opticalDepth: Double = 20, base: Double = 1_000, thickness: Double = 1_500,
+                    field: Bool = false) {
             self.cover = cover
             self.opticalDepth = opticalDepth
             self.base = base
             self.thickness = thickness
+            self.field = field
         }
 
-        private enum CodingKeys: String, CodingKey { case cover, opticalDepth, base, thickness }
+        private enum CodingKeys: String, CodingKey { case cover, opticalDepth, base, thickness, field }
 
         public init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -74,6 +84,7 @@ public struct CloudSettings: Codable, Equatable {
             opticalDepth = try c.decodeIfPresent(Double.self, forKey: .opticalDepth) ?? 20
             base = try c.decodeIfPresent(Double.self, forKey: .base) ?? 1_000
             thickness = try c.decodeIfPresent(Double.self, forKey: .thickness) ?? 1_500
+            field = try c.decodeIfPresent(Bool.self, forKey: .field) ?? false
         }
     }
 

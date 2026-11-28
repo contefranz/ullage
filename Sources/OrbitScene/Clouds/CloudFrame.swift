@@ -82,8 +82,15 @@ public struct CloudFrame: Equatable {
     /// Earth's centre). Its product with last frame's view-projection takes
     /// this frame's camera-relative world to last frame's clip space.
     public func reprojection(from previous: CloudFrame) -> (rotation: Mat3, translation: Vec3) {
+        reprojection(from: previous, drift: Vec3(0, 0, 0))
+    }
+
+    /// The same for a point that drifted `drift` (body axes, m) since last
+    /// frame: a cloud carried by its layer's wind (`CloudAdvection.steps`),
+    /// last seen where it was then, R p + t − B_prev^T drift.
+    public func reprojection(from previous: CloudFrame, drift: Vec3) -> (rotation: Mat3, translation: Vec3) {
         let r = previous.icrfToBody.transposed * icrfToBody
-        return (r, previous.planetCenter - r * planetCenter)
+        return (r, previous.planetCenter - r * planetCenter - previous.icrfToBody.transposed * drift)
     }
 
     // MARK: Shadow map
@@ -203,6 +210,11 @@ public struct CloudFrame: Equatable {
 public struct CloudAdvection: Equatable {
     /// Body-fixed offsets (m) of the low, mid and high layers' noise.
     public private(set) var offsets: [Vec3] = [Vec3(0, 0, 0), Vec3(0, 0, 0), Vec3(0, 0, 0)]
+    /// How far each layer's clouds moved in the last `advance` (body axes,
+    /// m): its noise went back by as much, so a cloud's noise coordinate,
+    /// position plus offset, stayed the same. The history reprojects them
+    /// by it (`CloudFrame.reprojection(from:drift:)`).
+    public private(set) var steps: [Vec3] = [Vec3(0, 0, 0), Vec3(0, 0, 0), Vec3(0, 0, 0)]
     public let tile: Double
 
     public init(tile: Double) {
@@ -212,12 +224,14 @@ public struct CloudAdvection: Equatable {
     /// Moves each layer by its wind (east, north; m/s) for `dt` s at the
     /// camera's ground point. Winds the field does not know are calm.
     public mutating func advance(_ frame: CloudFrame, winds: [LayerWind?], dt: Double) {
+        steps = [Vec3(0, 0, 0), Vec3(0, 0, 0), Vec3(0, 0, 0)]
         guard dt.isFinite, dt != 0 else { return }
         let axes = frame.eastNorth
         for i in 0..<min(offsets.count, winds.count) {
             guard let w = winds[i] else { continue }
             let step = axes.east * (w.east * dt) + axes.north * (w.north * dt)
             offsets[i] = CloudFrame.wrap(offsets[i] - step, tile: tile)
+            steps[i] = step
         }
     }
 }
@@ -310,14 +324,16 @@ public struct CirrusFrames: Equatable {
 }
 
 /// When the near field may reuse last frame's clouds (docs/m16/design-
-/// earth-moon.md, performance (a)): never at 10× warp or more, after a
-/// temporal reset, or when the clouds move more than 1.5 pixels a frame on
-/// the screen; then each frame is marched fresh.
+/// earth-moon.md, performance (a)): never at 10× warp or more or after a
+/// temporal reset; then each frame is marched fresh. Otherwise every frame
+/// reprojects, and each texel keeps its history or not by itself
+/// (`CloudTemporal.keepsHistory`). (A gate at 1.5 pixels a frame on the
+/// screen marched every flown frame fresh: a chase or a turn never
+/// accumulated, LR2.)
 public enum CloudReprojection {
     public static let maximumWarp = 10.0
-    public static let maximumMotion = 1.5
 
-    public static func allowed(warp: Double, temporalReset: Bool, motionPixels: Double) -> Bool {
-        !temporalReset && warp < maximumWarp && motionPixels.isFinite && motionPixels <= maximumMotion
+    public static func allowed(warp: Double, temporalReset: Bool) -> Bool {
+        !temporalReset && warp < maximumWarp
     }
 }
