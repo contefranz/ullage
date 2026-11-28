@@ -88,22 +88,26 @@ final class LaunchCloudOpticsTests: XCTestCase {
         XCTAssertGreaterThan(LaunchCloudOptics.emission(.init(condensate: 0, soot: 1e-5, temperature: 1_200)).luminance, 0)
     }
 
-    // The soot yield is P2's (decision 4, until it is chosen): its plume's
-    // soot depth across an F-1 exit, 8, over soot's extinction (Bond and
-    // Bergstrom's 7.5 m²/g of absorption at P2's albedo 0.25: 10 m²/g), the
-    // exit's 3.55 m and P1's 0.078 kg/m³ at sea level, 0.29 %, a quarter of
-    // it left by the flame: 0.072 %.
-    func testSootYieldIsP2s() {
+    // The soot is LR5's one model (decision 12, `KeroseneSoot`): what the
+    // afterburning leaves of the exit's soot at the air's pressure, 0.0145 %
+    // of the exhaust at sea level at the default exit, the frame's exit soot
+    // switching it; the medium's extinction Bond and Bergstrom's 7.5 m²/g of
+    // absorption at P2's albedo 0.25 (10 m²/g).
+    func testSootIsKeroseneSoots() {
         XCTAssertEqual(LaunchCloudOptics.sootExtinction, 7_500 / 0.75, accuracy: 1e-9)
         XCTAssertEqual(LaunchCloudOptics.sootAlbedo, PlumeLook.Optics.sootAlbedo)
-        let f1 = ApolloExhaust.f1.spec
-        let exit = PlumeModel.state(f1, flowFraction: 1, ambient: USStandardAtmosphere1976().state(altitude: 0),
-                                    streamAlong: 0, streamAcross: 0)
-        XCTAssertEqual(exit.exitDensity, 0.078, accuracy: 0.005)
-        let column = LaunchCloudOptics.sootYield / PlumeLook.Optics.burntSoot * exit.exitDensity
-            * LaunchCloudOptics.sootExtinction * 2 * f1.exitRadius
-        XCTAssertEqual(column, PlumeLook.Optics.sootDepth * f1.sootIndex, accuracy: 1e-9, "P2's depth across the exit")
-        XCTAssertEqual(LaunchCloudOptics.sootYield * 100, 0.072, accuracy: 0.003)
+        for p in [101_325.0, 95_000, 50_000] {
+            XCTAssertEqual(LaunchCloudOptics.sootYield(pressure: p), KeroseneSoot.surviving(pressure: p))
+            XCTAssertEqual(LaunchCloudOptics.sootYield(pressure: p, exit: 0.00385),
+                           KeroseneSoot.surviving(pressure: p, exit: 0.00385))
+        }
+        XCTAssertEqual(LaunchCloudOptics.seaLevelSootYield * 100, 0.0145, accuracy: 0.0005)
+        // The sources carry it into the clouds' soot.
+        var s = GroundCloud.Sources(exhaust: LiftoffRise.flow, thrust: LiftoffRise.thrust, trench: 1, deck: 0,
+                                    trenchWater: 0, deckWater: 0)
+        s.soot = 3e-4
+        let f = GroundCloud.side(s, density: 1.17, ambient: 300)
+        XCTAssertEqual(f.soot, 3e-4 * f.exhaust, accuracy: 1e-12)
     }
 
     // Saturation over water is IAPWS-95's (its Table 8's check values and

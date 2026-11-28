@@ -34,22 +34,18 @@ public enum LaunchCloudOptics {
     /// light into the forward hemisphere (L).
     public static let sootAsymmetry = 0.4
 
-    /// The soot the F-1's exhaust leaves in the air, kg a kilogram of it:
-    /// P2's, implied by its plume (decision 4 picks the round's value; until
-    /// then P2's): its soot's optical depth across an F-1 exit at the rated
-    /// flow (`PlumeLook.Optics.sootDepth` times the spec's soot index, a fit
-    /// to the flame's opacity, L) over this extinction, the exit's diameter
-    /// and the exit's density at sea level (P1's `PlumeModel`): 0.29 % at
-    /// the exit; what the afterburning flame leaves of it (`burntSoot`, L):
-    /// 0.072 %.
-    public static let sootYield: Double = {
-        let f1 = ApolloExhaust.f1.spec
-        let air = USStandardAtmosphere1976().state(altitude: 0)
-        let exit = PlumeModel.state(f1, flowFraction: 1, ambient: air, streamAlong: 0, streamAcross: 0)
-        let depth = PlumeLook.Optics.sootDepth * f1.sootIndex
-        let atExit = depth / (sootExtinction * exit.exitDensity * 2 * f1.exitRadius)
-        return atExit * PlumeLook.Optics.burntSoot
-    }()
+    /// The soot the F-1's exhaust leaves in the air, kg a kilogram of it
+    /// (decision 12): LR5's one model of the soot the afterburning leaves
+    /// (`KeroseneSoot`), in air of ambient pressure `pressure` (Pa), the
+    /// exit's soot `exit` (the frame's `PlumeSettings.sootExit`): little near
+    /// the pad, where the dense air burns it out (Maloney et al. 2022), more
+    /// with height. 0.0145 % at sea level at its default exit, 2.2 %.
+    public static func sootYield(pressure: Double, exit: Double = KeroseneSoot.exit) -> Double {
+        KeroseneSoot.surviving(pressure: pressure, exit: exit)
+    }
+    /// At the standard sea level's pressure and the default exit: what a
+    /// `GroundCloud.Sources` built without the frame's value carries.
+    public static var seaLevelSootYield: Double { sootYield(pressure: 101_325) }
 
     /// The water the F-1's exhaust brings, kg a kilogram of it: its own
     /// water and what its hydrogen makes burning in the air (CEA's mole

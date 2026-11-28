@@ -475,7 +475,8 @@ public final class LaunchEffects: EffectProducer {
                                    deckWater: PadExhaust.deckWater(sinceFirstMotion: t - c.firstMotion) * gpm,
                                    startSmoke: Self.startSmokeFlow(c.ignition, at: t),
                                    deckRadius: PadExhaust.footprint(height: z, pattern: c.vehicle.pattern),
-                                   exitHeight: z)
+                                   exitHeight: z,
+                                   soot: LaunchCloudOptics.sootYield(pressure: deckPressure(c), exit: c.frame.plumes.sootExit))
     }
 
     /// The gas generators' turbine exhaust at `t`, kg/s: 2.9 % of an F-1's
@@ -491,6 +492,11 @@ public final class LaunchEffects: EffectProducer {
             if t >= s.command, t < end { n += 1 }
         }
         return Double(n) * each
+    }
+
+    /// The air's pressure at the deck, Pa (the standard sea level's without air).
+    func deckPressure(_ c: Context) -> Double {
+        c.body.air?.sample(altitude: c.site.placement.height).pressure ?? 101_325
     }
 
     /// The air at the deck: its density and temperature.

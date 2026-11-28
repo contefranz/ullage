@@ -50,7 +50,8 @@ import OrbitCore
 ///   on the ground until it lifts: its centre no lower than its radius.
 ///
 /// - What each cloud carries, for its medium (`GroundCloudField`): the
-///   exhaust, the water it boiled, the soot (`LaunchCloudOptics.sootYield`),
+///   exhaust, the water it boiled, the soot (LR5's `KeroseneSoot` at the deck's
+///   pressure, `LaunchCloudOptics.sootYield`),
 ///   the air it entrained and that air's vapour (the launch day's humidity,
 ///   `LaunchHumidity`: TM X-64796's surface value, July's RRA aloft), and
 ///   the jet's fluxes at the last step, so that the medium is built from
@@ -158,10 +159,15 @@ public struct GroundCloud: Equatable {
         /// The exits' height above the deck (site z): the wall jet's
         /// thickness follows the jets' radius there (`PadExhaust.wallThickness`).
         public var exitHeight: Double
+        /// The soot the exhaust leaves where it reaches the pad, kg a
+        /// kilogram of it (`LaunchCloudOptics.sootYield`: LR5's model at the
+        /// deck's pressure, the frame's exit soot).
+        public var soot: Double
 
         public init(exhaust: Double, thrust: Double, trench: Double, deck: Double, trenchWater: Double,
                     deckWater: Double, startSmoke: Double = 0, deckRadius: Double = PadExhaust.openingHalf,
-                    exitHeight: Double = PadExhaust.exitHeightOnPad) {
+                    exitHeight: Double = PadExhaust.exitHeightOnPad,
+                    soot: Double = LaunchCloudOptics.seaLevelSootYield) {
             self.exhaust = exhaust
             self.thrust = thrust
             self.trench = trench
@@ -171,6 +177,7 @@ public struct GroundCloud: Equatable {
             self.startSmoke = startSmoke
             self.deckRadius = deckRadius
             self.exitHeight = exitHeight
+            self.soot = soot
         }
 
         public static let none = Sources(exhaust: 0, thrust: 0, trench: 0, deck: 0, trenchWater: 0, deckWater: 0)
@@ -207,7 +214,7 @@ public struct GroundCloud: Equatable {
     /// radial wall jet with all the momentum it brings (a jet on a plate,
     /// inviscid; what the fountain leaves it, `PadExhaust.momentumReaching`),
     /// and the deck's water in that share. The water boils as far as the
-    /// heat goes. The soot is `LaunchCloudOptics.sootYield` of the exhaust.
+    /// heat goes. The soot is the sources' `soot` of the exhaust.
     /// A start smoke lobe takes its share of the gas generators' gas, hot at
     /// `smokeTemperature` (its heat c_p ΔT above the air's, at the air's
     /// pressure and the air's molar mass: L), with no momentum.
@@ -256,7 +263,7 @@ public struct GroundCloud: Equatable {
         f.heat = left
         f.exhaust = exhaust
         f.water = boiled
-        f.soot = LaunchCloudOptics.sootYield * exhaust
+        f.soot = s.soot * exhaust
         return f
     }
 

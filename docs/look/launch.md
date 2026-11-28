@@ -410,15 +410,17 @@ depth of 1 at T+270 s, in the deck's cloud at 2.06 km (in 5 s steps). The
 day's sounding, drier aloft, puts that 25 s later and 70 m higher than
 July's means (T+245 s at 1.99 km). The trench jets' steam is white from
 T+20 s either way (`testCondensateIsTheSaturationAdjustments`). They show their soot: at
-P2's 0.072 %, an optical depth of about 15 through a trench cloud at
-T+5-10 s and a few at T+30 s, a grey smoke.
+LR5's 0.0145 % near the pad (decision 12), with the start smoke's, an
+optical depth of about 7 through a trench cloud at T+10 s and 3 at T+30 s,
+a grey smoke (about 15 and a few at P2's 0.072 %, before).
 
 **The soot, not only the water, bounds the whiteness.** Even with all of the
 pad's water condensed on 10 µm droplets (the deluge's 58,000 gpm and the
 exhaust's own, 0.62 kg a kilogram of exhaust), a cloud is white (thick-cloud
 reflectance about 0.6, single-scattering albedo 0.99) only with at most
 0.013 % soot (0.008 % in a trench cloud, which gets only the trench's
-8,000 gpm). At P2's 0.072 % it is mid-grey: reflectance about 0.31.
+8,000 gpm). At P2's 0.072 % it was mid-grey: reflectance about 0.31. At
+LR5's 0.0145 % near the pad (decision 12) it is nearly white: about 0.58.
 
 What the sources say of the soot left near the ground:
 - Nothing measures it in an RP-1 ground cloud.
@@ -434,7 +436,11 @@ What the sources say of the soot left near the ground:
   survival (`burntSoot`) has no source. P2's exit with CSVEM's 4 % survival
   would be 0.012 %, white with all the water condensed.
 
-The yield stays P2's until decision 4.
+Decision 12 settles it: the soot is LR5's one model (`KeroseneSoot`), read
+at the deck's pressure with the frame's exit soot (`PlumeSettings.sootExit`,
+so the pad cloud switches with P2's plume and the trail). CSVEM's 2.2 % at
+the exit and its fit carried on down (LR5's), 0.0145 % of the exhaust near
+the pad.
 
 The white part is a trench jet from T+20 s. By then the climb has carried
 most of the jets onto the deck while the trench's water still runs, so the
@@ -484,10 +490,11 @@ white near the pad may be, is Franz's call.
   7.5 m²/g (fresh black carbon's mass absorption cross-section, Bond and
   Bergstrom 2006, M) at P2's single-scattering albedo, 0.25, so its
   extinction is 10 m²/g.
-- The soot yield: P2's implied value until decision 4 picks one. That is its
-  soot depth across an F-1 exit over that extinction, 0.29 %, less what its
-  flame burns (`burntSoot`, L): 0.072 %. Both parts are L: the depth is a
-  fit to the flame's opacity.
+- The soot yield: LR5's `KeroseneSoot` at the deck's pressure and the
+  frame's exit soot (decision 12; `LaunchCloudOptics.sootYield`), 0.0145 %
+  at the default 2.2 % exit. It replaced P2's implied 0.072 % (its depth
+  across an F-1 exit over this extinction, less its flame's `burntSoot`,
+  both L).
 - The phase: C2's approximate Mie at 20 µm, blended with soot's
   Henyey-Greenstein at 0.4 (L).
 - Multiple scattering: a two-stream with absorption, C2's exactly at albedo
